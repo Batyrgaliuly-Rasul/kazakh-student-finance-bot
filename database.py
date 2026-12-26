@@ -47,6 +47,7 @@ class Database:
                     category TEXT NOT NULL,
                     amount REAL NOT NULL,
                     comment TEXT DEFAULT '',
+                    recipient TEXT DEFAULT '',
                     created_at TEXT NOT NULL,
                     external_hash TEXT DEFAULT '',
                     FOREIGN KEY (user_id) REFERENCES users (user_id) ON DELETE CASCADE
@@ -57,6 +58,8 @@ class Database:
                 exp_columns = {row[1] for row in await cursor.fetchall()}
             if "external_hash" not in exp_columns:
                 await db.execute("ALTER TABLE expenses ADD COLUMN external_hash TEXT DEFAULT ''")
+            if "recipient" not in exp_columns:
+                await db.execute("ALTER TABLE expenses ADD COLUMN recipient TEXT DEFAULT ''")
             await db.execute(
                 """
                 CREATE INDEX IF NOT EXISTS idx_expenses_user_created
@@ -67,6 +70,12 @@ class Database:
                 """
                 CREATE INDEX IF NOT EXISTS idx_expenses_user_hash
                 ON expenses (user_id, external_hash)
+                """
+            )
+            await db.execute(
+                """
+                CREATE INDEX IF NOT EXISTS idx_expenses_user_recipient
+                ON expenses (user_id, recipient)
                 """
             )
             await db.commit()
@@ -149,16 +158,21 @@ class Database:
         first_name: str = "",
         created_at: str | None = None,
         external_hash: str = "",
+        recipient: str = "",
     ) -> dict[str, Any]:
         now = created_at or datetime.now().isoformat(timespec="seconds")
+        clean_recipient = recipient.strip()
+        clean_comment = comment.strip()
+        if category == "аударымдар" and not clean_recipient and clean_comment:
+            clean_recipient = clean_comment
         await self.ensure_user(user_id, first_name)
         async with aiosqlite.connect(self.db_path) as db:
             cursor = await db.execute(
                 """
-                INSERT INTO expenses (user_id, category, amount, comment, created_at, external_hash)
-                VALUES (?, ?, ?, ?, ?, ?)
+                INSERT INTO expenses (user_id, category, amount, comment, recipient, created_at, external_hash)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
-                (user_id, category, amount, comment.strip(), now, external_hash),
+                (user_id, category, amount, clean_comment, clean_recipient, now, external_hash),
             )
             expense_id = cursor.lastrowid
             await db.commit()
@@ -167,7 +181,8 @@ class Database:
             "user_id": user_id,
             "category": category,
             "amount": float(amount),
-            "comment": comment.strip(),
+            "comment": clean_comment,
+            "recipient": clean_recipient,
             "created_at": now,
         }
 
@@ -199,16 +214,19 @@ class Database:
                     skipped_count += 1
                     continue
 
+                clean_recipient = str(item.get("recipient", "")).strip()
+                clean_comment = str(item.get("comment", "")).strip()
                 await db.execute(
                     """
-                    INSERT INTO expenses (user_id, category, amount, comment, created_at, external_hash)
-                    VALUES (?, ?, ?, ?, ?, ?)
+                    INSERT INTO expenses (user_id, category, amount, comment, recipient, created_at, external_hash)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         user_id,
                         item["category"],
                         float(item["amount"]),
-                        str(item.get("comment", "")).strip(),
+                        clean_comment,
+                        clean_recipient,
                         item["date_iso"],
                         ext_hash,
                     ),
@@ -276,7 +294,7 @@ class Database:
             db.row_factory = aiosqlite.Row
             async with db.execute(
                 """
-                SELECT id, user_id, category, amount, comment, created_at
+                SELECT id, user_id, category, amount, comment, recipient, created_at
                 FROM expenses
                 WHERE user_id = ? AND date(created_at) = ?
                 ORDER BY created_at DESC, id DESC
@@ -294,7 +312,7 @@ class Database:
     ) -> list[dict[str, Any]]:
         month_str = year_month or date.today().strftime("%Y-%m")
         query = """
-            SELECT id, user_id, category, amount, comment, created_at
+            SELECT id, user_id, category, amount, comment, recipient, created_at
             FROM expenses
             WHERE user_id = ? AND strftime('%Y-%m', created_at) = ?
             ORDER BY created_at DESC, id DESC
@@ -309,6 +327,55 @@ class Database:
             async with db.execute(query, params) as cursor:
                 rows = await cursor.fetchall()
                 return [dict(r) for r in rows]
+
+    async def get_transfers_summary(
+        self,
+        user_id: int,
+        year_month: str | None = None,
+    ) -> dict[str, Any]:
+        """Адамдарға жасалған аударымдар тізімі мен алушылар бойынша қорытынды."""
+        month_str = year_month or date.today().strftime("%Y-%m")
+        async with aiosqlite.connect(self.db_path) as db:
+            db.row_factory = aiosqlite.Row
+            async with db.execute(
+                """
+                SELECT id, amount, comment,
+                       CASE WHEN recipient != '' THEN recipient
+                            WHEN comment != '' THEN comment
+                            ELSE 'Алушы' END AS recipient,
+                       created_at
+                FROM expenses
+                WHERE user_id = ?
+                  AND (category = 'аударымдар' OR recipient != '')
+                  AND strftime('%Y-%m', created_at) = ?
+                ORDER BY created_at DESC, id DESC
+                """,
+                (user_id, month_str),
+            ) as cursor:
+                history = [dict(r) for r in await cursor.fetchall()]
+
+        grouped: dict[str, dict[str, Any]] = {}
+        total_transferred = 0.0
+        for row in history:
+            name = str(row["recipient"]).strip() or "Алушы"
+            amt = float(row["amount"])
+            total_transferred += amt
+            if name not in grouped:
+                grouped[name] = {
+                    "recipient": name,
+                    "total": 0.0,
+                    "count": 0,
+                    "last_date": row["created_at"],
+                }
+            grouped[name]["total"] = round(grouped[name]["total"] + amt, 2)
+            grouped[name]["count"] += 1
+
+        by_recipient = sorted(grouped.values(), key=lambda x: -x["total"])
+        return {
+            "total_transferred": round(total_transferred, 2),
+            "by_recipient": by_recipient,
+            "history": history[:100],
+        }
 
     async def get_category_totals(
         self,

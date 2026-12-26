@@ -47,6 +47,7 @@ class ExpenseCreate(BaseModel):
     category: str = Field(..., min_length=1, max_length=50)
     amount: float = Field(..., gt=0, le=100_000_000)
     comment: str = Field(default="", max_length=200)
+    recipient: str = Field(default="", max_length=100)
 
 
 class BudgetUpdate(BaseModel):
@@ -176,6 +177,7 @@ async def build_dashboard_payload(user: TelegramUser) -> dict[str, Any]:
     month_expenses = await db.get_month_expenses(user.id)
     today_expenses = await db.get_today_expenses(user.id)
     category_totals = await db.get_category_totals(user.id)
+    transfers = await db.get_transfers_summary(user.id)
 
     month_spent = sum(e["amount"] for e in month_expenses)
     today_spent = sum(e["amount"] for e in today_expenses)
@@ -228,6 +230,7 @@ async def build_dashboard_payload(user: TelegramUser) -> dict[str, Any]:
         "category_stats": category_stats,
         "today_expenses": enriched_today,
         "recent_expenses": enriched_recent,
+        "transfers": transfers,
         "advice": advice,
     }
 
@@ -281,6 +284,7 @@ async def create_expense(
         amount=payload.amount,
         comment=payload.comment,
         first_name=user.first_name,
+        recipient=payload.recipient,
     )
     dashboard = await build_dashboard_payload(user)
     return {"expense": created, "dashboard": dashboard}
@@ -371,6 +375,7 @@ async def import_bank_pdf(
             "amount": tx.amount,
             "category": tx.category,
             "comment": tx.comment,
+            "recipient": tx.recipient,
             "external_hash": tx.external_hash,
         }
         for tx in parsed.transactions

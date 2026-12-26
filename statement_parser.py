@@ -25,6 +25,7 @@ class ParsedTransaction:
     category: str
     comment: str
     external_hash: str
+    recipient: str = ""
 
 
 @dataclass
@@ -158,6 +159,31 @@ def _extract_lines_from_pdf(pdf_bytes: bytes) -> tuple[list[str], int, str]:
     return merged_lines, len(reader.pages), full_text
 
 
+TRANSFER_MARKERS = (
+    "перевод",
+    "аударым",
+    "transfer",
+    "p2p",
+    "клиенту kaspi",
+    "kaspi клиентіне",
+    "на карту",
+    "картаға",
+)
+
+RECIPIENT_NOISE_RE = re.compile(
+    r"\b(?:перевод|аударым|transfer|p2p|клиенту\s+kaspi|kaspi\s+клиентіне|kaspi\s+gold|на\s+карту|картаға|по\s+номеру\s+телефона|телефон\s+нөмірі\s+бойынша|в\s+другой\s+банк|басқа\s+банкке)\b",
+    re.IGNORECASE,
+)
+
+
+def _extract_recipient_from_transfer(desc_raw: str) -> str:
+    text = DATE_RE.sub("", desc_raw)
+    text = re.sub(r"\b(?:KZT|USD|EUR|RUB|₸|тг)\b", "", text, flags=re.IGNORECASE)
+    text = RECIPIENT_NOISE_RE.sub("", text)
+    text = re.sub(r"\s+", " ", text).strip(" -–—|:;,.\t")
+    return text[:80] if text else "Алушы"
+
+
 def parse_bank_statement_pdf(pdf_bytes: bytes) -> StatementParseResult:
     """
     PDF файлынан шығыс транзакцияларын оқып шығады.
@@ -206,10 +232,17 @@ def parse_bank_statement_pdf(pdf_bytes: bytes) -> StatementParseResult:
         desc_raw = desc_raw.replace(date_match.group(0), " ", 1)
         comment = _clean_description(desc_raw)
 
-        # Санатты анықтау (бастапқы жол мен тазаланған сипаттама бойынша)
-        category = detect_category(comment)
-        if category == "басқа":
-            category = detect_category(line)
+        # Егер бұл адамға жасалған аударым (Kaspi/Halyk P2P) болса
+        is_transfer = any(marker in lowered for marker in TRANSFER_MARKERS)
+        recipient = ""
+        if is_transfer:
+            category = "аударымдар"
+            recipient = _extract_recipient_from_transfer(desc_raw)
+            comment = recipient
+        else:
+            category = detect_category(comment)
+            if category == "басқа":
+                category = detect_category(line)
 
         # Қайталанудан қорғау хэші (бір күндегі 2 бірдей кофеге бөлек индекс береді)
         base_sig = f"{date_iso[:10]}|{amount:.2f}|{comment.lower()}"
@@ -224,6 +257,7 @@ def parse_bank_statement_pdf(pdf_bytes: bytes) -> StatementParseResult:
                 category=category,
                 comment=comment,
                 external_hash=ext_hash,
+                recipient=recipient,
             )
         )
 

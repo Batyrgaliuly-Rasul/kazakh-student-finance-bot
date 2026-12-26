@@ -16,6 +16,7 @@ const I18N = {
     tabTitles: {
       home: "Қаржы Көмекші",
       stats: "Статистика",
+      transfers: "Аударымдар",
       advice: "Бюджет және кеңестер",
     },
     greeting: (name) => `Сәлем, ${name}!`,
@@ -52,9 +53,20 @@ const I18N = {
     chooseCategory: "Санатты таңдаңыз",
     commentLabel: "Түсініктеме (міндетті емес)",
     commentPlaceholder: "Мысалы: Асханадан түскі ас",
-    navHome: "Басты бет",
-    navStats: "Статистика",
-    navAdvice: "Кеңестер",
+    navHome: "Басты",
+    navStats: "Есеп",
+    navTransfers: "Аударым",
+    navAdvice: "Кеңес",
+    transfersTotalTitle: "Осы айда аударылды",
+    addTransferBtn: "＋ Аударым",
+    transfersPeopleTitle: "Кімге қанша жіберілді",
+    peopleCount: (n) => `${n} адам`,
+    transfersHistoryTitle: "Аударымдар тарихы",
+    clearFilterBtn: "✕ Барлығы",
+    noTransfers: "Адамдарға аударымдар әзірге жоқ. Kaspi/Halyk PDF жүктеңіз немесе қолмен қосыңыз!",
+    timesCount: (n) => `${n} рет`,
+    recipientLabel: "Кімге аудардыңыз?",
+    recipientPlaceholder: "Мысалы: Еркебулан Т.",
     invalidAmount: "Дұрыс сома енгізіңіз!",
     invalidBudget: "Дұрыс бюджет сомасын енгізіңіз!",
     expenseAdded: "Шығын сәтті қосылды! ✅",
@@ -83,6 +95,7 @@ const I18N = {
     tabTitles: {
       home: "Финансовый Помощник",
       stats: "Статистика",
+      transfers: "Переводы людям",
       advice: "Бюджет и советы",
     },
     greeting: (name) => `Привет, ${name}!`,
@@ -120,8 +133,19 @@ const I18N = {
     commentLabel: "Комментарий (необязательно)",
     commentPlaceholder: "Например: Обед в столовой",
     navHome: "Главная",
-    navStats: "Статистика",
+    navStats: "Стат.",
+    navTransfers: "Переводы",
     navAdvice: "Советы",
+    transfersTotalTitle: "Переведено за месяц",
+    addTransferBtn: "＋ Перевод",
+    transfersPeopleTitle: "Кому сколько отправлено",
+    peopleCount: (n) => `${n} чел.`,
+    transfersHistoryTitle: "История переводов",
+    clearFilterBtn: "✕ Все",
+    noTransfers: "Переводов людям пока нет. Загрузите PDF из Kaspi/Halyk или добавьте вручную!",
+    timesCount: (n) => `${n} раз`,
+    recipientLabel: "Кому отправили?",
+    recipientPlaceholder: "Например: Еркебулан Т.",
     invalidAmount: "Введите корректную сумму!",
     invalidBudget: "Введите корректную сумму бюджета!",
     expenseAdded: "Расход успешно добавлен! ✅",
@@ -156,6 +180,7 @@ let currentTab = "home";
 let pendingDeleteId = null;
 let pendingDeleteTimer = null;
 let lastAnimatedRemaining = 0;
+let selectedRecipientFilter = null;
 
 function t() {
   return I18N[currentLang] || I18N.kk;
@@ -331,7 +356,16 @@ function applyStaticTexts() {
 
   document.getElementById("nav-home-label").textContent = tr.navHome;
   document.getElementById("nav-stats-label").textContent = tr.navStats;
+  document.getElementById("nav-transfers-label").textContent = tr.navTransfers;
   document.getElementById("nav-advice-label").textContent = tr.navAdvice;
+
+  document.getElementById("label-transfers-total-title").textContent = tr.transfersTotalTitle;
+  document.getElementById("open-transfer-modal-btn").textContent = tr.addTransferBtn;
+  document.getElementById("label-transfers-people").textContent = tr.transfersPeopleTitle;
+  document.getElementById("label-transfers-history").textContent = tr.transfersHistoryTitle;
+  document.getElementById("clear-recipient-filter-btn").textContent = tr.clearFilterBtn;
+  document.getElementById("label-recipient").textContent = tr.recipientLabel;
+  document.getElementById("expense-recipient-input").placeholder = tr.recipientPlaceholder;
 
   document.getElementById("label-pdf-title").textContent = tr.pdfTitle;
   document.getElementById("label-pdf-desc").textContent = tr.pdfDesc;
@@ -414,6 +448,7 @@ function renderAll() {
 
   renderHome();
   renderStats();
+  renderTransfers();
   renderAdvice();
   renderModalCategories();
 }
@@ -645,6 +680,111 @@ function renderChart() {
   });
 }
 
+function formatFullDate(isoString) {
+  if (!isoString || isoString.length < 10) return "";
+  const [y, m, d] = isoString.slice(0, 10).split("-");
+  return `${d}.${m}.${y}`;
+}
+
+function getInitials(name) {
+  const parts = (name || "").trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return "👤";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[1][0]).toUpperCase();
+}
+
+function renderTransfers() {
+  const tr = t();
+  const data = dashboardData.transfers || { total_transferred: 0, by_recipient: [], history: [] };
+
+  document.getElementById("transfers-total-value").textContent = formatTenge(data.total_transferred);
+  document.getElementById("transfers-people-count").textContent = tr.peopleCount(data.by_recipient.length);
+
+  const peopleEl = document.getElementById("transfers-people-list");
+  if (!data.by_recipient.length) {
+    peopleEl.innerHTML = `<p class="text-xs text-hint text-center py-5 leading-relaxed">${tr.noTransfers}</p>`;
+  } else {
+    peopleEl.innerHTML = data.by_recipient
+      .map((person) => {
+        const isSelected = selectedRecipientFilter === person.recipient;
+        return `
+        <button
+          type="button"
+          class="recipient-row w-full text-left flex items-center justify-between gap-2 py-2.5 px-2 -mx-2 rounded-xl transition ${
+            isSelected ? "bg-cyan-500/15" : "hover:bg-slate-500/5"
+          } border-b last:border-b-0"
+          style="border-color: var(--border-color);"
+          data-recipient="${escapeHtml(person.recipient)}"
+        >
+          <div class="flex items-center gap-3 min-w-0 flex-1">
+            <div class="w-10 h-10 rounded-full flex items-center justify-center text-xs font-extrabold shrink-0 bg-cyan-500/20 text-cyan-600 dark:text-cyan-400">
+              ${escapeHtml(getInitials(person.recipient))}
+            </div>
+            <div class="min-w-0 flex-1">
+              <div class="text-sm font-bold truncate">${escapeHtml(person.recipient)}</div>
+              <div class="text-xs text-hint truncate">${tr.timesCount(person.count)} • ${formatFullDate(person.last_date)}</div>
+            </div>
+          </div>
+          <div class="text-sm font-extrabold tabular-nums whitespace-nowrap shrink-0">${formatTenge(person.total)}</div>
+        </button>
+      `;
+      })
+      .join("");
+
+    peopleEl.querySelectorAll(".recipient-row").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const name = btn.dataset.recipient;
+        selectedRecipientFilter = selectedRecipientFilter === name ? null : name;
+        haptic("light");
+        renderTransfers();
+      });
+    });
+  }
+
+  const clearBtn = document.getElementById("clear-recipient-filter-btn");
+  clearBtn.classList.toggle("hidden", !selectedRecipientFilter);
+
+  const filteredHistory = selectedRecipientFilter
+    ? data.history.filter((item) => item.recipient === selectedRecipientFilter)
+    : data.history;
+
+  const historyEl = document.getElementById("transfers-history-list");
+  if (!filteredHistory.length) {
+    historyEl.innerHTML = `<p class="text-xs text-hint text-center py-5">${tr.emptyOps}</p>`;
+    return;
+  }
+
+  historyEl.innerHTML = filteredHistory
+    .map((item) => {
+      const isArmed = pendingDeleteId === item.id;
+      return `
+      <div class="flex items-center justify-between gap-2 py-2.5 border-b last:border-b-0" style="border-color: var(--border-color);">
+        <div class="flex items-center gap-3 min-w-0 flex-1">
+          <div class="w-9 h-9 rounded-xl flex items-center justify-center text-base shrink-0 bg-cyan-500/15">💸</div>
+          <div class="min-w-0 flex-1">
+            <div class="text-sm font-semibold truncate">${escapeHtml(item.recipient)}</div>
+            <div class="text-xs text-hint truncate">${formatFullDate(item.created_at)}</div>
+          </div>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <span class="text-sm font-bold tabular-nums whitespace-nowrap">-${formatTenge(item.amount)}</span>
+          <button
+            type="button"
+            class="delete-transfer-btn h-8 ${isArmed ? "px-2.5 bg-red-500 text-white" : "w-8 text-red-500 bg-red-500/10"} rounded-xl flex items-center justify-center text-xs font-bold active:scale-90 transition-all shrink-0"
+            data-id="${item.id}"
+            title="${tr.deleteTitle}"
+          >${isArmed ? "✓" : "🗑"}</button>
+        </div>
+      </div>
+    `;
+    })
+    .join("");
+
+  historyEl.querySelectorAll(".delete-transfer-btn").forEach((btn) => {
+    btn.addEventListener("click", () => handleDeleteExpense(Number(btn.dataset.id)));
+  });
+}
+
 function renderAdvice() {
   const m = dashboardData.metrics;
   const advice = dashboardData.advice;
@@ -697,9 +837,18 @@ function renderModalCategories() {
     btn.addEventListener("click", () => {
       selectedCategory = btn.dataset.category;
       haptic("light");
+      toggleRecipientField();
       renderModalCategories();
     });
   });
+  toggleRecipientField();
+}
+
+function toggleRecipientField() {
+  const wrapper = document.getElementById("recipient-field-wrapper");
+  if (wrapper) {
+    wrapper.classList.toggle("hidden", selectedCategory !== "аударымдар");
+  }
 }
 
 // ==================== ОҚИҒАЛАР ЖӘНЕ ӘРЕКЕТТЕР ====================
@@ -709,7 +858,7 @@ function switchTab(tabName) {
   pendingDeleteId = null;
   haptic("light");
 
-  ["home", "stats", "advice"].forEach((tab) => {
+  ["home", "stats", "transfers", "advice"].forEach((tab) => {
     const el = document.getElementById(`tab-${tab}`);
     const isActive = tab === tabName;
     el.classList.toggle("hidden", !isActive);
@@ -732,14 +881,20 @@ function switchTab(tabName) {
   }
 }
 
-function openAddModal() {
+function openAddModal(presetCategory = null) {
   haptic("light");
+  if (presetCategory) {
+    selectedCategory = presetCategory;
+    if (dashboardData) renderModalCategories();
+  }
+  toggleRecipientField();
   document.getElementById("add-expense-modal").classList.remove("hidden");
   document.body.style.overflow = "hidden";
   const amountInput = document.getElementById("expense-amount-input");
   amountInput.value = "";
   updateAmountInputScale(amountInput);
   document.getElementById("expense-comment-input").value = "";
+  document.getElementById("expense-recipient-input").value = "";
   setTimeout(() => amountInput.focus(), 120);
 }
 
@@ -752,6 +907,7 @@ async function handleAddExpense(event) {
   event.preventDefault();
   const amountInput = document.getElementById("expense-amount-input");
   const commentInput = document.getElementById("expense-comment-input");
+  const recipientInput = document.getElementById("expense-recipient-input");
   const submitBtn = document.getElementById("submit-expense-btn");
   const tr = t();
 
@@ -762,6 +918,8 @@ async function handleAddExpense(event) {
     return;
   }
 
+  const recipient = selectedCategory === "аударымдар" ? recipientInput.value.trim() : "";
+
   submitBtn.disabled = true;
   submitBtn.textContent = tr.savingBtn;
 
@@ -771,7 +929,8 @@ async function handleAddExpense(event) {
       body: JSON.stringify({
         category: selectedCategory,
         amount,
-        comment: commentInput.value.trim(),
+        comment: commentInput.value.trim() || recipient,
+        recipient,
       }),
     });
     dashboardData = res.dashboard;
@@ -796,11 +955,15 @@ async function handleDeleteExpense(expenseId) {
     pendingDeleteId = expenseId;
     haptic("light");
     renderStats();
+    renderTransfers();
     showToast(tr.tapAgainToDelete);
     clearTimeout(pendingDeleteTimer);
     pendingDeleteTimer = setTimeout(() => {
       pendingDeleteId = null;
-      if (dashboardData) renderStats();
+      if (dashboardData) {
+        renderStats();
+        renderTransfers();
+      }
     }, 3000);
     return;
   }
@@ -922,7 +1085,13 @@ function initApp() {
   document.getElementById("go-stats-btn").addEventListener("click", () => switchTab("stats"));
 
   // Модалды терезе
-  document.getElementById("open-add-modal-btn").addEventListener("click", openAddModal);
+  document.getElementById("open-add-modal-btn").addEventListener("click", () => openAddModal());
+  document.getElementById("open-transfer-modal-btn").addEventListener("click", () => openAddModal("аударымдар"));
+  document.getElementById("clear-recipient-filter-btn").addEventListener("click", () => {
+    selectedRecipientFilter = null;
+    haptic("light");
+    renderTransfers();
+  });
   document.getElementById("close-add-modal-btn").addEventListener("click", closeAddModal);
   document.getElementById("add-expense-modal").addEventListener("click", (e) => {
     if (e.target.id === "add-expense-modal") closeAddModal();

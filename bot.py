@@ -38,6 +38,7 @@ from dotenv import load_dotenv
 from database import db
 from services import (
     calculate_budget_metrics,
+    extract_transfer_recipient,
     format_tenge,
     generate_personalized_advice,
     get_categories_list,
@@ -64,6 +65,7 @@ MENU_LABELS = {
         "budget": "🎯 Бюджет",
         "advice": "💡 Үнемдеу кеңестері",
         "today": "📅 Бүгін",
+        "transfers": "💸 Аударымдар",
         "lang": "🌐 Тіл / Язык",
     },
     "ru": {
@@ -74,6 +76,7 @@ MENU_LABELS = {
         "budget": "🎯 Бюджет",
         "advice": "💡 Советы по экономии",
         "today": "📅 Сегодня",
+        "transfers": "💸 Переводы",
         "lang": "🌐 Тіл / Язык",
     },
 }
@@ -84,6 +87,7 @@ ALL_BTN_LIMIT = {MENU_LABELS["kk"]["limit"], MENU_LABELS["ru"]["limit"]}
 ALL_BTN_BUDGET = {MENU_LABELS["kk"]["budget"], MENU_LABELS["ru"]["budget"]}
 ALL_BTN_ADVICE = {MENU_LABELS["kk"]["advice"], MENU_LABELS["ru"]["advice"]}
 ALL_BTN_TODAY = {MENU_LABELS["kk"]["today"], MENU_LABELS["ru"]["today"]}
+ALL_BTN_TRANSFERS = {MENU_LABELS["kk"]["transfers"], MENU_LABELS["ru"]["transfers"]}
 ALL_BTN_LANG = {MENU_LABELS["kk"]["lang"], MENU_LABELS["ru"]["lang"]}
 
 QUICK_AMOUNTS = [500, 1000, 1500, 2000, 3000, 5000]
@@ -120,7 +124,7 @@ def build_main_menu(lang: str = "kk") -> ReplyKeyboardMarkup:
             [KeyboardButton(text=labels["add"]), KeyboardButton(text=labels["stats"])],
             [KeyboardButton(text=labels["limit"]), KeyboardButton(text=labels["budget"])],
             [KeyboardButton(text=labels["advice"]), KeyboardButton(text=labels["today"])],
-            [KeyboardButton(text=labels["lang"])],
+            [KeyboardButton(text=labels["transfers"]), KeyboardButton(text=labels["lang"])],
         ]
     )
     return ReplyKeyboardMarkup(keyboard=rows, resize_keyboard=True)
@@ -824,6 +828,57 @@ async def cmd_stats(message: Message, state: FSMContext) -> None:
         )
 
 
+async def format_transfers_text(user_id: int, lang: str = "kk") -> str:
+    is_ru = lang == "ru"
+    data = await db.get_transfers_summary(user_id)
+    if not data["history"]:
+        if is_ru:
+            return (
+                "💸 <b>В этом месяце переводов людям пока нет.</b>\n\n"
+                "Напишите в чат, например:\n"
+                "<code>Перевод Еркебулан Т 110</code>\n"
+                "или загрузите PDF-выписку Kaspi / Halyk."
+            )
+        return (
+            "💸 <b>Осы айда адамдарға аударымдар әзірге жоқ.</b>\n\n"
+            "Чатқа жазыңыз, мысалы:\n"
+            "<code>Аударым Еркебулан Т 110</code>\n"
+            "немесе Kaspi / Halyk PDF-үзіндісін жіберіңіз."
+        )
+
+    lines = [
+        f"💸 <b>{'Переводы людям за месяц' if is_ru else 'Осы айдағы аударымдар'}</b>\n"
+        f"{'Всего отправлено' if is_ru else 'Жалпы жіберілді'}: <b>{format_tenge(data['total_transferred'])}</b>\n"
+    ]
+    lines.append("<b>" + ("Кому отправлено:" if is_ru else "Кімге қанша жіберілді:") + "</b>")
+    for person in data["by_recipient"][:10]:
+        cnt_lbl = f"{person['count']}x"
+        lines.append(
+            f"• <b>{escape(person['recipient'])}</b>: {format_tenge(person['total'])} <i>({cnt_lbl})</i>"
+        )
+
+    lines.append("\n<b>" + ("Последние переводы:" if is_ru else "Соңғы аударымдар:") + "</b>")
+    for item in data["history"][:8]:
+        d = item["created_at"][:10].split("-")
+        date_fmt = f"{d[2]}.{d[1]}.{d[0]}" if len(d) == 3 else item["created_at"][:10]
+        lines.append(
+            f"• {escape(item['recipient'])} — <b>{format_tenge(item['amount'])}</b> <i>({date_fmt})</i>"
+        )
+    return "\n".join(lines)
+
+
+@router.message(Command("transfers"))
+@router.message(F.text.in_(ALL_BTN_TRANSFERS))
+async def cmd_transfers(message: Message, state: FSMContext) -> None:
+    await state.clear()
+    if message.from_user:
+        lang = await db.get_user_language(message.from_user.id)
+        await message.answer(
+            await format_transfers_text(message.from_user.id, lang),
+            reply_markup=build_webapp_inline_kb(lang) or build_main_menu(lang),
+        )
+
+
 @router.message(Command("advice"))
 @router.message(F.text.in_(ALL_BTN_ADVICE))
 async def cmd_advice(message: Message, state: FSMContext) -> None:
@@ -979,6 +1034,7 @@ async def handle_pdf_document(message: Message, bot: Bot) -> None:
             "amount": tx.amount,
             "category": tx.category,
             "comment": tx.comment,
+            "recipient": tx.recipient,
             "external_hash": tx.external_hash,
         }
         for tx in parsed.transactions
@@ -1046,12 +1102,14 @@ async def handle_quick_expense_text(message: Message) -> None:
         return
 
     cat_key, amount, comment = parsed
+    recipient = extract_transfer_recipient(cat_key, comment)
     created = await db.add_expense(
         message.from_user.id,
         cat_key,
         amount,
-        comment,
+        recipient or comment,
         message.from_user.first_name or "",
+        recipient=recipient,
     )
     reply_text = await format_expense_saved_text(message.from_user.id, cat_key, amount, comment, lang)
 
@@ -1087,6 +1145,7 @@ async def configure_bot_ui(bot: Bot) -> None:
         BotCommand(command="limit", description="Күнделікті лимит"),
         BotCommand(command="stats", description="Айлық статистика"),
         BotCommand(command="today", description="Бүгінгі шығындар"),
+        BotCommand(command="transfers", description="Адамдарға аударымдар / Переводы"),
         BotCommand(command="budget", description="Айлық бюджетті орнату"),
         BotCommand(command="advice", description="Үнемдеу кеңестері"),
         BotCommand(command="lang", description="Тілді ауыстыру / Сменить язык"),
