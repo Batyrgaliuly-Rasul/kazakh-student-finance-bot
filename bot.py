@@ -1,5 +1,6 @@
 """
-Студенттерге арналған қазақ тіліндегі қаржылық Telegram-бот (aiogram 3).
+Студенттерге арналған қаржылық Telegram-бот (aiogram 3).
+Қазақ (әдепкі) және орыс тілдерін қолдайды.
 Жылдам хабарламамен шығын тіркеу, күнделікті лимит, статистика,
 жеке үнемдеу кеңестері және Telegram Mini App интеграциясы.
 """
@@ -15,6 +16,7 @@ from html import escape
 from aiogram import Bot, Dispatcher, F, Router
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
+from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import Command, CommandObject, CommandStart
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
@@ -34,10 +36,10 @@ from dotenv import load_dotenv
 
 from database import db
 from services import (
-    CATEGORIES,
     calculate_budget_metrics,
     format_tenge,
     generate_personalized_advice,
+    get_categories_list,
     get_category_info,
     parse_quick_expense,
 )
@@ -50,14 +52,37 @@ logging.basicConfig(
 )
 logger = logging.getLogger("finance_bot")
 
-# Мәзір батырмалары (қазақ тілінде)
-BTN_OPEN_APP = "📱 Қосымшаны ашу"
-BTN_ADD = "➕ Шығын қосу"
-BTN_STATS = "📊 Статистика"
-BTN_LIMIT = "💰 Күнделікті лимит"
-BTN_BUDGET = "🎯 Бюджет"
-BTN_ADVICE = "💡 Үнемдеу кеңестері"
-BTN_TODAY = "📅 Бүгін"
+# Мәзір батырмалары (kk / ru)
+MENU_LABELS = {
+    "kk": {
+        "open_app": "📱 Қосымшаны ашу",
+        "add": "➕ Шығын қосу",
+        "stats": "📊 Статистика",
+        "limit": "💰 Күнделікті лимит",
+        "budget": "🎯 Бюджет",
+        "advice": "💡 Үнемдеу кеңестері",
+        "today": "📅 Бүгін",
+        "lang": "🌐 Тіл / Язык",
+    },
+    "ru": {
+        "open_app": "📱 Открыть приложение",
+        "add": "➕ Добавить расход",
+        "stats": "📊 Статистика",
+        "limit": "💰 Дневной лимит",
+        "budget": "🎯 Бюджет",
+        "advice": "💡 Советы по экономии",
+        "today": "📅 Сегодня",
+        "lang": "🌐 Тіл / Язык",
+    },
+}
+
+ALL_BTN_ADD = {MENU_LABELS["kk"]["add"], MENU_LABELS["ru"]["add"]}
+ALL_BTN_STATS = {MENU_LABELS["kk"]["stats"], MENU_LABELS["ru"]["stats"]}
+ALL_BTN_LIMIT = {MENU_LABELS["kk"]["limit"], MENU_LABELS["ru"]["limit"]}
+ALL_BTN_BUDGET = {MENU_LABELS["kk"]["budget"], MENU_LABELS["ru"]["budget"]}
+ALL_BTN_ADVICE = {MENU_LABELS["kk"]["advice"], MENU_LABELS["ru"]["advice"]}
+ALL_BTN_TODAY = {MENU_LABELS["kk"]["today"], MENU_LABELS["ru"]["today"]}
+ALL_BTN_LANG = {MENU_LABELS["kk"]["lang"], MENU_LABELS["ru"]["lang"]}
 
 QUICK_AMOUNTS = [500, 1000, 1500, 2000, 3000, 5000]
 QUICK_BUDGETS = [50_000, 80_000, 100_000, 150_000]
@@ -82,34 +107,48 @@ def is_valid_https_url(url: str) -> bool:
     return url.startswith("https://") and len(url) > len("https://")
 
 
-def build_main_menu() -> ReplyKeyboardMarkup:
+def build_main_menu(lang: str = "kk") -> ReplyKeyboardMarkup:
+    labels = MENU_LABELS.get(lang, MENU_LABELS["kk"])
     webapp_url = get_webapp_url()
     rows: list[list[KeyboardButton]] = []
     if is_valid_https_url(webapp_url):
-        rows.append([KeyboardButton(text=BTN_OPEN_APP, web_app=WebAppInfo(url=webapp_url))])
+        rows.append([KeyboardButton(text=labels["open_app"], web_app=WebAppInfo(url=webapp_url))])
     rows.extend(
         [
-            [KeyboardButton(text=BTN_ADD), KeyboardButton(text=BTN_STATS)],
-            [KeyboardButton(text=BTN_LIMIT), KeyboardButton(text=BTN_BUDGET)],
-            [KeyboardButton(text=BTN_ADVICE), KeyboardButton(text=BTN_TODAY)],
+            [KeyboardButton(text=labels["add"]), KeyboardButton(text=labels["stats"])],
+            [KeyboardButton(text=labels["limit"]), KeyboardButton(text=labels["budget"])],
+            [KeyboardButton(text=labels["advice"]), KeyboardButton(text=labels["today"])],
+            [KeyboardButton(text=labels["lang"])],
         ]
     )
     return ReplyKeyboardMarkup(keyboard=rows, resize_keyboard=True)
 
 
-def build_webapp_inline_kb() -> InlineKeyboardMarkup | None:
+def build_webapp_inline_kb(lang: str = "kk") -> InlineKeyboardMarkup | None:
     webapp_url = get_webapp_url()
     if not is_valid_https_url(webapp_url):
         return None
+    label = MENU_LABELS.get(lang, MENU_LABELS["kk"])["open_app"]
+    return InlineKeyboardMarkup(
+        inline_keyboard=[[InlineKeyboardButton(text=label, web_app=WebAppInfo(url=webapp_url))]]
+    )
+
+
+def build_language_kb(current_lang: str = "kk") -> InlineKeyboardMarkup:
+    kk_label = "• 🇰🇿 Қазақша •" if current_lang == "kk" else "🇰🇿 Қазақша"
+    ru_label = "• 🇷🇺 Русский •" if current_lang == "ru" else "🇷🇺 Русский"
     return InlineKeyboardMarkup(
         inline_keyboard=[
-            [InlineKeyboardButton(text=BTN_OPEN_APP, web_app=WebAppInfo(url=webapp_url))]
+            [
+                InlineKeyboardButton(text=kk_label, callback_data="lang:kk"),
+                InlineKeyboardButton(text=ru_label, callback_data="lang:ru"),
+            ]
         ]
     )
 
 
-def build_categories_kb() -> InlineKeyboardMarkup:
-    items = list(CATEGORIES.values())
+def build_categories_kb(lang: str = "kk") -> InlineKeyboardMarkup:
+    items = get_categories_list(lang)
     rows: list[list[InlineKeyboardButton]] = []
     for i in range(0, len(items), 2):
         row = [
@@ -120,11 +159,14 @@ def build_categories_kb() -> InlineKeyboardMarkup:
             for cat in items[i : i + 2]
         ]
         rows.append(row)
-    rows.append([InlineKeyboardButton(text="❌ Болдырмау", callback_data="cancel")])
+    cancel_text = "❌ Отмена" if lang == "ru" else "❌ Болдырмау"
+    rows.append([InlineKeyboardButton(text=cancel_text, callback_data="cancel")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
-def build_quick_amounts_kb() -> InlineKeyboardMarkup:
+def build_quick_amounts_kb(lang: str = "kk") -> InlineKeyboardMarkup:
+    back_text = "⬅️ К категориям" if lang == "ru" else "⬅️ Санатқа қайту"
+    cancel_text = "❌ Отмена" if lang == "ru" else "❌ Болдырмау"
     return InlineKeyboardMarkup(
         inline_keyboard=[
             [
@@ -136,14 +178,15 @@ def build_quick_amounts_kb() -> InlineKeyboardMarkup:
                 for a in QUICK_AMOUNTS[3:]
             ],
             [
-                InlineKeyboardButton(text="⬅️ Санатқа қайту", callback_data="back_cat"),
-                InlineKeyboardButton(text="❌ Болдырмау", callback_data="cancel"),
+                InlineKeyboardButton(text=back_text, callback_data="back_cat"),
+                InlineKeyboardButton(text=cancel_text, callback_data="cancel"),
             ],
         ]
     )
 
 
-def build_budget_presets_kb() -> InlineKeyboardMarkup:
+def build_budget_presets_kb(lang: str = "kk") -> InlineKeyboardMarkup:
+    cancel_text = "❌ Отмена" if lang == "ru" else "❌ Болдырмау"
     return InlineKeyboardMarkup(
         inline_keyboard=[
             [
@@ -154,30 +197,31 @@ def build_budget_presets_kb() -> InlineKeyboardMarkup:
                 InlineKeyboardButton(text=format_tenge(b), callback_data=f"set_budget:{b}")
                 for b in QUICK_BUDGETS[2:]
             ],
-            [InlineKeyboardButton(text="❌ Болдырмау", callback_data="cancel")],
+            [InlineKeyboardButton(text=cancel_text, callback_data="cancel")],
         ]
     )
 
 
-def build_stats_kb(active: str = "month") -> InlineKeyboardMarkup:
+def build_stats_kb(active: str = "month", lang: str = "kk") -> InlineKeyboardMarkup:
+    is_ru = lang == "ru"
+    today_lbl = "• 📅 Сегодня •" if active == "today" else "📅 Сегодня"
+    month_lbl = "• 📊 Этот месяц •" if active == "month" else "📊 Этот месяц"
+    if not is_ru:
+        today_lbl = "• 📅 Бүгін •" if active == "today" else "📅 Бүгін"
+        month_lbl = "• 📊 Осы ай •" if active == "month" else "📊 Осы ай"
+
+    del_lbl = "↩️ Удалить последний расход" if is_ru else "↩️ Соңғы шығынды өшіру"
     rows = [
         [
-            InlineKeyboardButton(
-                text="• 📅 Бүгін •" if active == "today" else "📅 Бүгін",
-                callback_data="view:today",
-            ),
-            InlineKeyboardButton(
-                text="• 📊 Осы ай •" if active == "month" else "📊 Осы ай",
-                callback_data="view:month",
-            ),
+            InlineKeyboardButton(text=today_lbl, callback_data="view:today"),
+            InlineKeyboardButton(text=month_lbl, callback_data="view:month"),
         ],
-        [InlineKeyboardButton(text="↩️ Соңғы шығынды өшіру", callback_data="del_last")],
+        [InlineKeyboardButton(text=del_lbl, callback_data="del_last")],
     ]
     webapp_url = get_webapp_url()
     if is_valid_https_url(webapp_url):
-        rows.append(
-            [InlineKeyboardButton(text="📈 Толық диаграмма (Қосымша)", web_app=WebAppInfo(url=webapp_url))]
-        )
+        chart_lbl = "📈 Графики (Приложение)" if is_ru else "📈 Толық диаграмма (Қосымша)"
+        rows.append([InlineKeyboardButton(text=chart_lbl, web_app=WebAppInfo(url=webapp_url))])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
@@ -195,41 +239,56 @@ async def format_expense_saved_text(
     category_key: str,
     amount: float,
     comment: str = "",
+    lang: str = "kk",
 ) -> str:
-    cat = get_category_info(category_key)
+    is_ru = lang == "ru"
+    cat = get_category_info(category_key, lang)
     metrics = await get_user_metrics(user_id)
 
     lines = [
-        "✅ <b>Шығын тіркелді!</b>",
-        f"{cat['icon']} Санат: <b>{cat['name']}</b>",
-        f"💸 Сома: <b>{format_tenge(amount)}</b>",
+        "✅ <b>Расход записан!</b>" if is_ru else "✅ <b>Шығын тіркелді!</b>",
+        f"{cat['icon']} {'Категория' if is_ru else 'Санат'}: <b>{cat['name']}</b>",
+        f"💸 {'Сумма' if is_ru else 'Сома'}: <b>{format_tenge(amount)}</b>",
     ]
-    if comment and comment.lower() != cat["name"].lower() and comment.lower() != category_key:
-        lines.append(f"📝 Түсініктеме: <i>{escape(comment)}</i>")
+    if comment and comment.lower() not in (cat["name"].lower(), category_key, cat["name_kk"].lower(), cat["name_ru"].lower()):
+        lines.append(f"📝 {'Комментарий' if is_ru else 'Түсініктеме'}: <i>{escape(comment)}</i>")
 
     if metrics["monthly_budget"] > 0:
         lines.append("")
         if metrics["today_remaining"] >= 0:
             lines.append(
-                f"📊 Бүгінгі лимиттен қалғаны: <b>{format_tenge(metrics['today_remaining'])}</b>"
+                f"📊 {'Остаток на сегодня' if is_ru else 'Бүгінгі лимиттен қалғаны'}: "
+                f"<b>{format_tenge(metrics['today_remaining'])}</b>"
             )
         else:
             lines.append(
-                f"⚠️ Бүгінгі лимиттен <b>{format_tenge(abs(metrics['today_remaining']))}</b> асып кеттіңіз!"
+                f"⚠️ {'Дневной лимит превышен на' if is_ru else 'Бүгінгі лимиттен асып кетті:'} "
+                f"<b>{format_tenge(abs(metrics['today_remaining']))}</b>!"
             )
         lines.append(
-            f"💼 Айлық қалдық: <b>{format_tenge(metrics['remaining_budget'])}</b> "
-            f"(қалған күндер: {metrics['days_left']})"
+            f"💼 {'Остаток на месяц' if is_ru else 'Айлық қалдық'}: <b>{format_tenge(metrics['remaining_budget'])}</b> "
+            f"({'дней до конца' if is_ru else 'қалған күндер'}: {metrics['days_left']})"
         )
     else:
-        lines.append("\n💡 Күнделікті лимитті көру үшін <b>🎯 Бюджет</b> арқылы айлық бюджетті орнатыңыз.")
+        lines.append(
+            "\n💡 Установите месячный бюджет через <b>🎯 Бюджет</b>, чтобы видеть дневной лимит."
+            if is_ru
+            else "\n💡 Күнделікті лимитті көру үшін <b>🎯 Бюджет</b> арқылы айлық бюджетті орнатыңыз."
+        )
 
     return "\n".join(lines)
 
 
-async def format_today_text(user_id: int) -> str:
+async def format_today_text(user_id: int, lang: str = "kk") -> str:
+    is_ru = lang == "ru"
     expenses = await db.get_today_expenses(user_id)
     if not expenses:
+        if is_ru:
+            return (
+                "📭 <b>Сегодня расходов пока нет.</b>\n\n"
+                "Чтобы быстро добавить трату, напишите в чат:\n"
+                "<code>Кофе 900</code> или <code>Такси 1200</code>"
+            )
         return (
             "📭 <b>Бүгін әзірге шығын жоқ.</b>\n\n"
             "Шығынды тез қосу үшін чатқа жазыңыз, мысалы:\n"
@@ -237,55 +296,89 @@ async def format_today_text(user_id: int) -> str:
         )
 
     total = sum(e["amount"] for e in expenses)
-    lines = ["📅 <b>Бүгінгі шығындар:</b>\n"]
+    lines = ["📅 <b>Расходы за сегодня:</b>\n" if is_ru else "📅 <b>Бүгінгі шығындар:</b>\n"]
     for item in expenses:
-        cat = get_category_info(item["category"])
+        cat = get_category_info(item["category"], lang)
         time_str = item["created_at"][11:16] if len(item["created_at"]) >= 16 else ""
         comment_part = f" — <i>{escape(item['comment'])}</i>" if item["comment"] else ""
         lines.append(
             f"• {cat['icon']} {cat['name']}: <b>{format_tenge(item['amount'])}</b>{comment_part} ({time_str})"
         )
-    lines.append(f"\n<b>Бүгінгі жалпы шығын: {format_tenge(total)}</b>")
+    lines.append(
+        f"\n<b>{'Итого за сегодня' if is_ru else 'Бүгінгі жалпы шығын'}: {format_tenge(total)}</b>"
+    )
     return "\n".join(lines)
 
 
-async def format_month_stats_text(user_id: int) -> str:
+async def format_month_stats_text(user_id: int, lang: str = "kk") -> str:
+    is_ru = lang == "ru"
     totals = await db.get_category_totals(user_id)
     metrics = await get_user_metrics(user_id)
 
     if not totals:
+        if is_ru:
+            return (
+                "📭 <b>В этом месяце пока нет расходов.</b>\n\n"
+                "Напишите <code>Кофе 900</code> или нажмите <b>➕ Добавить расход</b>."
+            )
         return (
             "📭 <b>Осы айда әзірге шығын тіркелмеген.</b>\n\n"
             "Алғашқы шығынды қосу үшін <code>Кофе 900</code> деп жазыңыз немесе <b>➕ Шығын қосу</b> батырмасын басыңыз."
         )
 
     total = sum(totals.values())
-    lines = ["📊 <b>Осы айдың статистикасы:</b>\n"]
+    lines = ["📊 <b>Статистика за месяц:</b>\n" if is_ru else "📊 <b>Осы айдың статистикасы:</b>\n"]
     for cat_key, amount in totals.items():
-        cat = get_category_info(cat_key)
+        cat = get_category_info(cat_key, lang)
         pct = (amount / total * 100) if total > 0 else 0
         filled = int(round(pct / 10))
         bar = "▓" * filled + "░" * (10 - filled)
         lines.append(f"{cat['icon']} <b>{cat['name']}</b>\n{bar} {format_tenge(amount)} ({pct:.0f}%)")
 
-    lines.append(f"\n<b>Жалпы шығын: {format_tenge(total)}</b>")
+    lines.append(f"\n<b>{'Всего потрачено' if is_ru else 'Жалпы шығын'}: {format_tenge(total)}</b>")
     if metrics["monthly_budget"] > 0:
-        lines.append(f"🎯 Айлық бюджет: {format_tenge(metrics['monthly_budget'])}")
+        lines.append(f"🎯 {'Месячный бюджет' if is_ru else 'Айлық бюджет'}: {format_tenge(metrics['monthly_budget'])}")
         if metrics["remaining_budget"] >= 0:
-            lines.append(f"✅ Қалған сома: <b>{format_tenge(metrics['remaining_budget'])}</b>")
+            lines.append(
+                f"✅ {'Осталось' if is_ru else 'Қалған сома'}: <b>{format_tenge(metrics['remaining_budget'])}</b>"
+            )
         else:
-            lines.append(f"⚠️ Асып кетті: <b>{format_tenge(abs(metrics['remaining_budget']))}</b>")
+            lines.append(
+                f"⚠️ {'Превышение' if is_ru else 'Асып кетті'}: <b>{format_tenge(abs(metrics['remaining_budget']))}</b>"
+            )
     return "\n".join(lines)
 
 
-async def format_limit_text(user_id: int) -> str:
+async def format_limit_text(user_id: int, lang: str = "kk") -> str:
+    is_ru = lang == "ru"
     metrics = await get_user_metrics(user_id)
     if metrics["monthly_budget"] <= 0:
+        if is_ru:
+            return (
+                "🎯 <b>Месячный бюджет ещё не установлен.</b>\n\n"
+                "Нажмите <b>🎯 Бюджет</b> или напишите <code>/budget 80000</code>."
+            )
         return (
             "🎯 <b>Айлық бюджет әлі орнатылмаған.</b>\n\n"
             "Күнделікті лимитті есептеу үшін <b>🎯 Бюджет</b> батырмасын басыңыз "
             "немесе <code>/budget 80000</code> деп жазыңыз."
         )
+
+    if is_ru:
+        lines = [
+            "💰 <b>Дневной лимит</b>\n",
+            f"🎯 Месячный бюджет: <b>{format_tenge(metrics['monthly_budget'])}</b>",
+            f"💸 Потрачено за месяц: <b>{format_tenge(metrics['month_spent'])}</b> ({metrics['month_progress']:.0f}%)",
+            f"💼 Остаток бюджета: <b>{format_tenge(metrics['remaining_budget'])}</b>",
+            f"📆 Дней до конца месяца: <b>{metrics['days_left']}</b>\n",
+            f"📌 Лимит на сегодня: <b>{format_tenge(metrics['daily_limit'])}</b>",
+            f"🧾 Потрачено сегодня: <b>{format_tenge(metrics['today_spent'])}</b>",
+        ]
+        if metrics["today_remaining"] >= 0:
+            lines.append(f"✅ Можно ещё потратить сегодня: <b>{format_tenge(metrics['today_remaining'])}</b>")
+        else:
+            lines.append(f"⚠️ Дневной лимит превышен на <b>{format_tenge(abs(metrics['today_remaining']))}</b>!")
+        return "\n".join(lines)
 
     lines = [
         "💰 <b>Күнделікті лимит</b>\n",
@@ -305,15 +398,14 @@ async def format_limit_text(user_id: int) -> str:
     return "\n".join(lines)
 
 
-async def format_advice_text(user_id: int) -> str:
+async def format_advice_text(user_id: int, lang: str = "kk") -> str:
+    is_ru = lang == "ru"
     totals = await db.get_category_totals(user_id)
     metrics = await get_user_metrics(user_id)
-    report = generate_personalized_advice(totals, metrics)
+    report = generate_personalized_advice(totals, metrics, lang=lang)
 
-    lines = [
-        "💡 <b>Жеке үнемдеу кеңестері</b>\n",
-        f"📌 {escape(report['summary'])}\n",
-    ]
+    title = "💡 <b>Персональные советы по экономии</b>\n" if is_ru else "💡 <b>Жеке үнемдеу кеңестері</b>\n"
+    lines = [title, f"📌 {escape(report['summary'])}\n"]
     for idx, tip in enumerate(report["tips"][:4], start=1):
         prefix = "⚠️" if tip["type"] == "warning" else f"{idx}."
         lines.append(f"{prefix} <b>{escape(tip['title'])}</b>\n{escape(tip['text'])}\n")
@@ -328,68 +420,143 @@ async def format_advice_text(user_id: int) -> str:
 async def cmd_start(message: Message, state: FSMContext) -> None:
     await state.clear()
     user = message.from_user
+    lang = "kk"
     if user:
         await db.ensure_user(user.id, user.first_name or "")
-    first_name = escape(user.first_name) if user and user.first_name else "досым"
+        lang = await db.get_user_language(user.id)
+    first_name = escape(user.first_name) if user and user.first_name else ("друг" if lang == "ru" else "досым")
 
-    text = (
-        f"Сәлем, <b>{first_name}</b>! 👋\n\n"
-        "Мен — студенттерге арналған қазақ тіліндегі <b>қаржылық көмекші ботпын</b>.\n\n"
-        "✨ <b>Не істей аламын?</b>\n"
-        "• <b>Бір хабарламамен шығын тіркеу:</b> жай ғана <code>Тамақ 1500</code>, <code>Такси 1200</code> немесе <code>Кофе 900</code> деп жазыңыз.\n"
-        "• <b>Күнделікті лимит:</b> айлық бюджетіңізге қарай күніне қанша теңге жұмсауға болатынын есептеймін.\n"
-        "• <b>Үнемдеу кеңестері:</b> ең көп шығын кететін санатты талдап, жеке кеңес беремін.\n"
-        "• <b>Қосымша (Mini App):</b> әдемі диаграммалар, прогресс-бар және шығындар тарихы.\n\n"
-        "Бастау үшін төмендегі <b>«📱 Қосымшаны ашу»</b> батырмасын басыңыз немесе алғашқы шығыныңызды жазыңыз!"
+    if lang == "ru":
+        text = (
+            f"Привет, <b>{first_name}</b>! 👋\n\n"
+            "Я — <b>финансовый помощник для студентов</b>.\n\n"
+            "✨ <b>Что я умею?</b>\n"
+            "• <b>Быстрый ввод одним сообщением:</b> просто напишите <code>Тамақ 1500</code>, <code>Такси 1200</code> или <code>Кофе 900</code>.\n"
+            "• <b>Дневной лимит:</b> считаю, сколько можно тратить в день с учётом месячного бюджета.\n"
+            "• <b>Советы по экономии:</b> анализирую ваши траты и даю персональные советы.\n"
+            "• <b>Mini App:</b> графики, прогресс-бар лимита и история операций.\n\n"
+            "Нажмите <b>«📱 Открыть приложение»</b> ниже или напишите первую трату!"
+        )
+        inline_hint = "👇 Нажмите, чтобы открыть Mini App:"
+    else:
+        text = (
+            f"Сәлем, <b>{first_name}</b>! 👋\n\n"
+            "Мен — студенттерге арналған <b>қаржылық көмекші ботпын</b>.\n\n"
+            "✨ <b>Не істей аламын?</b>\n"
+            "• <b>Бір хабарламамен шығын тіркеу:</b> жай ғана <code>Тамақ 1500</code>, <code>Такси 1200</code> немесе <code>Кофе 900</code> деп жазыңыз.\n"
+            "• <b>Күнделікті лимит:</b> айлық бюджетіңізге қарай күніне қанша теңге жұмсауға болатынын есептеймін.\n"
+            "• <b>Үнемдеу кеңестері:</b> ең көп шығын кететін санатты талдап, жеке кеңес беремін.\n"
+            "• <b>Қосымша (Mini App):</b> әдемі диаграммалар, прогресс-бар және шығындар тарихы.\n\n"
+            "Бастау үшін төмендегі <b>«📱 Қосымшаны ашу»</b> батырмасын басыңыз немесе алғашқы шығыныңызды жазыңыз!"
+        )
+        inline_hint = "👇 Толық интерфейсті ашу үшін батырманы басыңыз:"
+
+    await message.answer(text, reply_markup=build_main_menu(lang))
+    inline_kb = build_webapp_inline_kb(lang)
+    if inline_kb:
+        await message.answer(inline_hint, reply_markup=inline_kb)
+
+
+@router.message(Command("lang"))
+@router.message(F.text.in_(ALL_BTN_LANG))
+async def cmd_language(message: Message, state: FSMContext) -> None:
+    await state.clear()
+    lang = await db.get_user_language(message.from_user.id) if message.from_user else "kk"
+    await message.answer(
+        "🌐 <b>Тілді таңдаңыз / Выберите язык:</b>",
+        reply_markup=build_language_kb(lang),
     )
 
-    await message.answer(text, reply_markup=build_main_menu())
-    inline_kb = build_webapp_inline_kb()
-    if inline_kb:
-        await message.answer(
-            "👇 Толық интерфейсті ашу үшін батырманы басыңыз:",
-            reply_markup=inline_kb,
+
+@router.callback_query(F.data.startswith("lang:"))
+async def cb_set_language(callback: CallbackQuery) -> None:
+    await callback.answer()
+    new_lang = callback.data.split(":", 1)[1]
+    user = callback.from_user
+    await db.set_user_language(user.id, new_lang, user.first_name or "")
+
+    confirm_text = (
+        "✅ Язык изменён на <b>Русский 🇷🇺</b>.\nТеперь интерфейс бота и Mini App на русском языке."
+        if new_lang == "ru"
+        else "✅ Тіл <b>Қазақша 🇰🇿</b> болып орнатылды.\nЕнді бот пен Mini App қазақ тілінде жұмыс істейді."
+    )
+    if callback.message:
+        try:
+            await callback.message.edit_text(confirm_text, reply_markup=build_language_kb(new_lang))
+        except TelegramBadRequest as exc:
+            if "message is not modified" not in str(exc):
+                raise
+        await callback.message.answer(
+            "Меню обновлено 👇" if new_lang == "ru" else "Мәзір жаңартылды 👇",
+            reply_markup=build_main_menu(new_lang),
         )
 
 
 @router.message(Command("help"))
 async def cmd_help(message: Message) -> None:
-    text = (
-        "📖 <b>Қолдану нұсқаулығы</b>\n\n"
-        "<b>1. Жылдам шығын енгізу:</b>\n"
-        "Чатқа кез келген шығынды жазыңыз:\n"
-        "• <code>Тамақ 1500</code>\n"
-        "• <code>Такси 1200</code>\n"
-        "• <code>Кофе 900</code>\n"
-        "• <code>Кино достармен 3500</code>\n\n"
-        "<b>2. Негізгі командалар:</b>\n"
-        "• /start — Бастау және Mini App ашу\n"
-        "• /budget 80000 — Айлық бюджетті орнату\n"
-        "• /add — Батырмалар арқылы шығын қосу\n"
-        "• /limit — Күнделікті лимитті көру\n"
-        "• /stats — Айлық статистика\n"
-        "• /today — Бүгінгі шығындар\n"
-        "• /advice — Жеке үнемдеу кеңестері"
-    )
-    await message.answer(text, reply_markup=build_main_menu())
+    lang = await db.get_user_language(message.from_user.id) if message.from_user else "kk"
+    if lang == "ru":
+        text = (
+            "📖 <b>Помощь</b>\n\n"
+            "<b>1. Быстрый ввод расхода:</b>\n"
+            "Просто напишите в чат:\n"
+            "• <code>Тамақ 1500</code> или <code>Обед 1500</code>\n"
+            "• <code>Такси 1200</code>\n"
+            "• <code>Кофе 900</code>\n\n"
+            "<b>2. Команды:</b>\n"
+            "• /start — Запуск и Mini App\n"
+            "• /budget 80000 — Установить месячный бюджет\n"
+            "• /add — Добавить расход кнопками\n"
+            "• /limit — Дневной лимит\n"
+            "• /stats — Статистика за месяц\n"
+            "• /today — Расходы за сегодня\n"
+            "• /advice — Советы по экономии\n"
+            "• /lang — Сменить язык (ҚАЗ / РУС)"
+        )
+    else:
+        text = (
+            "📖 <b>Қолдану нұсқаулығы</b>\n\n"
+            "<b>1. Жылдам шығын енгізу:</b>\n"
+            "Чатқа кез келген шығынды жазыңыз:\n"
+            "• <code>Тамақ 1500</code>\n"
+            "• <code>Такси 1200</code>\n"
+            "• <code>Кофе 900</code>\n"
+            "• <code>Кино достармен 3500</code>\n\n"
+            "<b>2. Негізгі командалар:</b>\n"
+            "• /start — Бастау және Mini App ашу\n"
+            "• /budget 80000 — Айлық бюджетті орнату\n"
+            "• /add — Батырмалар арқылы шығын қосу\n"
+            "• /limit — Күнделікті лимитті көру\n"
+            "• /stats — Айлық статистика\n"
+            "• /today — Бүгінгі шығындар\n"
+            "• /advice — Жеке үнемдеу кеңестері\n"
+            "• /lang — Тілді ауыстыру (ҚАЗ / РУС)"
+        )
+    await message.answer(text, reply_markup=build_main_menu(lang))
 
 
 @router.message(Command("cancel"))
 async def cmd_cancel(message: Message, state: FSMContext) -> None:
     await state.clear()
-    await message.answer("Әрекет тоқтатылды.", reply_markup=build_main_menu())
+    lang = await db.get_user_language(message.from_user.id) if message.from_user else "kk"
+    await message.answer(
+        "Действие отменено." if lang == "ru" else "Әрекет тоқтатылды.",
+        reply_markup=build_main_menu(lang),
+    )
 
 
 # ================== БЮДЖЕТ ==================
 
 
 @router.message(Command("budget"))
-@router.message(F.text == BTN_BUDGET)
+@router.message(F.text.in_(ALL_BTN_BUDGET))
 async def cmd_budget(message: Message, state: FSMContext, command: CommandObject | None = None) -> None:
     await state.clear()
     user = message.from_user
     if not user:
         return
+    lang = await db.get_user_language(user.id)
+    is_ru = lang == "ru"
 
     if command and command.args:
         raw = re.sub(r"[^\d.,]", "", command.args).replace(",", ".")
@@ -398,24 +565,30 @@ async def cmd_budget(message: Message, state: FSMContext, command: CommandObject
             if amount <= 0:
                 raise ValueError
             await db.set_user_budget(user.id, amount, user.first_name or "")
-            limit_info = await format_limit_text(user.id)
+            limit_info = await format_limit_text(user.id, lang)
             await message.answer(
-                f"✅ Айлық бюджет орнатылды: <b>{format_tenge(amount)}</b>\n\n{limit_info}",
-                reply_markup=build_main_menu(),
+                f"✅ {'Месячный бюджет установлен' if is_ru else 'Айлық бюджет орнатылды'}: <b>{format_tenge(amount)}</b>\n\n{limit_info}",
+                reply_markup=build_main_menu(lang),
             )
             return
         except ValueError:
-            await message.answer("⚠️ Дұрыс сома жазыңыз, мысалы: <code>/budget 80000</code>")
+            await message.answer(
+                "⚠️ Введите корректную сумму, например: <code>/budget 80000</code>"
+                if is_ru
+                else "⚠️ Дұрыс сома жазыңыз, мысалы: <code>/budget 80000</code>"
+            )
             return
 
     current = await db.get_user_budget(user.id)
-    hint = f"Қазіргі айлық бюджетіңіз: <b>{format_tenge(current)}</b>\n\n" if current > 0 else ""
+    if is_ru:
+        hint = f"Текущий бюджет: <b>{format_tenge(current)}</b>\n\n" if current > 0 else ""
+        prompt = f"🎯 <b>Настройка месячного бюджета</b>\n\n{hint}Выберите вариант или напишите свою сумму (например: <code>80000</code>):"
+    else:
+        hint = f"Қазіргі айлық бюджетіңіз: <b>{format_tenge(current)}</b>\n\n" if current > 0 else ""
+        prompt = f"🎯 <b>Айлық бюджетті баптау</b>\n\n{hint}Төмендегі дайын нұсқаны таңдаңыз немесе өз сомаңызды жазыңыз (мысалы: <code>80000</code>):"
+
     await state.set_state(BudgetForm.waiting_budget)
-    await message.answer(
-        f"🎯 <b>Айлық бюджетті баптау</b>\n\n{hint}"
-        "Төмендегі дайын нұсқаны таңдаңыз немесе өз сомаңызды жазыңыз (мысалы: <code>80000</code>):",
-        reply_markup=build_budget_presets_kb(),
-    )
+    await message.answer(prompt, reply_markup=build_budget_presets_kb(lang))
 
 
 @router.callback_query(F.data.startswith("set_budget:"))
@@ -423,34 +596,40 @@ async def cb_set_budget(callback: CallbackQuery, state: FSMContext) -> None:
     await callback.answer()
     amount = float(callback.data.split(":", 1)[1])
     user = callback.from_user
+    lang = await db.get_user_language(user.id)
     await db.set_user_budget(user.id, amount, user.first_name or "")
     await state.clear()
-    limit_info = await format_limit_text(user.id)
+    limit_info = await format_limit_text(user.id, lang)
     if callback.message:
-        await callback.message.edit_text(
-            f"✅ Айлық бюджет орнатылды: <b>{format_tenge(amount)}</b>\n\n{limit_info}"
-        )
+        prefix = "Месячный бюджет установлен" if lang == "ru" else "Айлық бюджет орнатылды"
+        await callback.message.edit_text(f"✅ {prefix}: <b>{format_tenge(amount)}</b>\n\n{limit_info}")
 
 
 @router.message(BudgetForm.waiting_budget)
 async def process_budget_input(message: Message, state: FSMContext) -> None:
     if not message.text or not message.from_user:
         return
+    lang = await db.get_user_language(message.from_user.id)
     raw = re.sub(r"[^\d.,]", "", message.text).replace(",", ".")
     try:
         amount = float(raw)
         if amount <= 0 or amount > 100_000_000:
             raise ValueError
     except ValueError:
-        await message.answer("⚠️ Дұрыс сан енгізіңіз (мысалы: <code>80000</code>):")
+        await message.answer(
+            "⚠️ Введите корректное число (например: <code>80000</code>):"
+            if lang == "ru"
+            else "⚠️ Дұрыс сан енгізіңіз (мысалы: <code>80000</code>):"
+        )
         return
 
     await db.set_user_budget(message.from_user.id, amount, message.from_user.first_name or "")
     await state.clear()
-    limit_info = await format_limit_text(message.from_user.id)
+    limit_info = await format_limit_text(message.from_user.id, lang)
+    prefix = "Месячный бюджет установлен" if lang == "ru" else "Айлық бюджет орнатылды"
     await message.answer(
-        f"✅ Айлық бюджет орнатылды: <b>{format_tenge(amount)}</b>\n\n{limit_info}",
-        reply_markup=build_main_menu(),
+        f"✅ {prefix}: <b>{format_tenge(amount)}</b>\n\n{limit_info}",
+        reply_markup=build_main_menu(lang),
     )
 
 
@@ -458,12 +637,16 @@ async def process_budget_input(message: Message, state: FSMContext) -> None:
 
 
 @router.message(Command("add"))
-@router.message(F.text == BTN_ADD)
+@router.message(F.text.in_(ALL_BTN_ADD))
 async def cmd_add(message: Message, state: FSMContext, command: CommandObject | None = None) -> None:
     await state.clear()
+    if not message.from_user:
+        return
+    lang = await db.get_user_language(message.from_user.id)
+
     if command and command.args:
         parsed = parse_quick_expense(command.args)
-        if parsed and message.from_user:
+        if parsed:
             cat_key, amount, comment = parsed
             created = await db.add_expense(
                 message.from_user.id,
@@ -472,46 +655,57 @@ async def cmd_add(message: Message, state: FSMContext, command: CommandObject | 
                 comment,
                 message.from_user.first_name or "",
             )
-            reply_text = await format_expense_saved_text(message.from_user.id, cat_key, amount, comment)
+            reply_text = await format_expense_saved_text(message.from_user.id, cat_key, amount, comment, lang)
+            del_lbl = "↩️ Удалить" if lang == "ru" else "↩️ Өшіру"
             await message.answer(
                 reply_text,
                 reply_markup=InlineKeyboardMarkup(
-                    inline_keyboard=[
-                        [InlineKeyboardButton(text="↩️ Өшіру", callback_data=f"del_id:{created['id']}")]
-                    ]
+                    inline_keyboard=[[InlineKeyboardButton(text=del_lbl, callback_data=f"del_id:{created['id']}")]]
                 ),
             )
             return
 
-    await message.answer("Шығын санатын таңдаңыз:", reply_markup=build_categories_kb())
+    await message.answer(
+        "Выберите категорию расхода:" if lang == "ru" else "Шығын санатын таңдаңыз:",
+        reply_markup=build_categories_kb(lang),
+    )
 
 
 @router.callback_query(F.data.startswith("cat:"))
 async def cb_choose_category(callback: CallbackQuery, state: FSMContext) -> None:
     await callback.answer()
+    lang = await db.get_user_language(callback.from_user.id)
     cat_key = callback.data.split(":", 1)[1]
-    cat = get_category_info(cat_key)
+    cat = get_category_info(cat_key, lang)
     await state.set_state(ExpenseForm.waiting_amount)
     await state.update_data(category=cat_key)
     if callback.message:
-        await callback.message.edit_text(
-            f"Санат: <b>{cat['icon']} {cat['name']}</b>\n\n"
-            "Соманы таңдаңыз немесе чатқа өзіңіз жазыңыз (мысалы: <code>1500</code> немесе <code>1500 түскі ас</code>):",
-            reply_markup=build_quick_amounts_kb(),
+        prompt = (
+            f"Категория: <b>{cat['icon']} {cat['name']}</b>\n\n"
+            "Выберите сумму или введите свою (например: <code>1500</code> или <code>1500 обед</code>):"
+            if lang == "ru"
+            else f"Санат: <b>{cat['icon']} {cat['name']}</b>\n\n"
+            "Соманы таңдаңыз немесе чатқа өзіңіз жазыңыз (мысалы: <code>1500</code> немесе <code>1500 түскі ас</code>):"
         )
+        await callback.message.edit_text(prompt, reply_markup=build_quick_amounts_kb(lang))
 
 
 @router.callback_query(F.data == "back_cat")
 async def cb_back_categories(callback: CallbackQuery, state: FSMContext) -> None:
     await callback.answer()
     await state.clear()
+    lang = await db.get_user_language(callback.from_user.id)
     if callback.message:
-        await callback.message.edit_text("Шығын санатын таңдаңыз:", reply_markup=build_categories_kb())
+        await callback.message.edit_text(
+            "Выберите категорию расхода:" if lang == "ru" else "Шығын санатын таңдаңыз:",
+            reply_markup=build_categories_kb(lang),
+        )
 
 
 @router.callback_query(F.data.startswith("amt:"))
 async def cb_quick_amount(callback: CallbackQuery, state: FSMContext) -> None:
     await callback.answer()
+    lang = await db.get_user_language(callback.from_user.id)
     amount = float(callback.data.split(":", 1)[1])
     data = await state.get_data()
     cat_key = data.get("category", "басқа")
@@ -524,15 +718,17 @@ async def cb_quick_amount(callback: CallbackQuery, state: FSMContext) -> None:
         "",
         callback.from_user.first_name or "",
     )
-    reply_text = await format_expense_saved_text(callback.from_user.id, cat_key, amount)
+    reply_text = await format_expense_saved_text(callback.from_user.id, cat_key, amount, "", lang)
     if callback.message:
+        more_lbl = "➕ Добавить ещё" if lang == "ru" else "➕ Тағы қосу"
+        del_lbl = "↩️ Удалить" if lang == "ru" else "↩️ Өшіру"
         await callback.message.edit_text(
             reply_text,
             reply_markup=InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
-                        InlineKeyboardButton(text="➕ Тағы қосу", callback_data="back_cat"),
-                        InlineKeyboardButton(text="↩️ Өшіру", callback_data=f"del_id:{created['id']}"),
+                        InlineKeyboardButton(text=more_lbl, callback_data="back_cat"),
+                        InlineKeyboardButton(text=del_lbl, callback_data=f"del_id:{created['id']}"),
                     ]
                 ]
             ),
@@ -543,14 +739,23 @@ async def cb_quick_amount(callback: CallbackQuery, state: FSMContext) -> None:
 async def process_amount_input(message: Message, state: FSMContext) -> None:
     if not message.text or not message.from_user:
         return
+    lang = await db.get_user_language(message.from_user.id)
     match = re.search(r"(\d+(?:[ \u00a0]\d{3})*(?:[.,]\d{1,2})?)", message.text)
     if not match:
-        await message.answer("⚠️ Дұрыс сома енгізіңіз (мысалы: <code>1500</code>):")
+        await message.answer(
+            "⚠️ Введите корректную сумму (например: <code>1500</code>):"
+            if lang == "ru"
+            else "⚠️ Дұрыс сома енгізіңіз (мысалы: <code>1500</code>):"
+        )
         return
 
     amount = float(match.group(1).replace(" ", "").replace("\u00a0", "").replace(",", "."))
     if amount <= 0 or amount > 100_000_000:
-        await message.answer("⚠️ Сома 0-ден үлкен болуы керек! Қайта жазыңыз:")
+        await message.answer(
+            "⚠️ Сумма должна быть больше 0! Введите ещё раз:"
+            if lang == "ru"
+            else "⚠️ Сома 0-ден үлкен болуы керек! Қайта жазыңыз:"
+        )
         return
 
     comment = (message.text[: match.start()] + " " + message.text[match.end() :]).strip(" -–—,.:;")
@@ -565,14 +770,16 @@ async def process_amount_input(message: Message, state: FSMContext) -> None:
         comment,
         message.from_user.first_name or "",
     )
-    reply_text = await format_expense_saved_text(message.from_user.id, cat_key, amount, comment)
+    reply_text = await format_expense_saved_text(message.from_user.id, cat_key, amount, comment, lang)
+    more_lbl = "➕ Добавить ещё" if lang == "ru" else "➕ Тағы қосу"
+    del_lbl = "↩️ Удалить" if lang == "ru" else "↩️ Өшіру"
     await message.answer(
         reply_text,
         reply_markup=InlineKeyboardMarkup(
             inline_keyboard=[
                 [
-                    InlineKeyboardButton(text="➕ Тағы қосу", callback_data="back_cat"),
-                    InlineKeyboardButton(text="↩️ Өшіру", callback_data=f"del_id:{created['id']}"),
+                    InlineKeyboardButton(text=more_lbl, callback_data="back_cat"),
+                    InlineKeyboardButton(text=del_lbl, callback_data=f"del_id:{created['id']}"),
                 ]
             ]
         ),
@@ -583,41 +790,45 @@ async def process_amount_input(message: Message, state: FSMContext) -> None:
 
 
 @router.message(Command("limit"))
-@router.message(F.text == BTN_LIMIT)
+@router.message(F.text.in_(ALL_BTN_LIMIT))
 async def cmd_limit(message: Message, state: FSMContext) -> None:
     await state.clear()
     if message.from_user:
-        await message.answer(await format_limit_text(message.from_user.id), reply_markup=build_main_menu())
+        lang = await db.get_user_language(message.from_user.id)
+        await message.answer(await format_limit_text(message.from_user.id, lang), reply_markup=build_main_menu(lang))
 
 
 @router.message(Command("today"))
-@router.message(F.text == BTN_TODAY)
+@router.message(F.text.in_(ALL_BTN_TODAY))
 async def cmd_today(message: Message, state: FSMContext) -> None:
     await state.clear()
     if message.from_user:
+        lang = await db.get_user_language(message.from_user.id)
         await message.answer(
-            await format_today_text(message.from_user.id),
-            reply_markup=build_stats_kb(active="today"),
+            await format_today_text(message.from_user.id, lang),
+            reply_markup=build_stats_kb(active="today", lang=lang),
         )
 
 
 @router.message(Command("stats"))
-@router.message(F.text == BTN_STATS)
+@router.message(F.text.in_(ALL_BTN_STATS))
 async def cmd_stats(message: Message, state: FSMContext) -> None:
     await state.clear()
     if message.from_user:
+        lang = await db.get_user_language(message.from_user.id)
         await message.answer(
-            await format_month_stats_text(message.from_user.id),
-            reply_markup=build_stats_kb(active="month"),
+            await format_month_stats_text(message.from_user.id, lang),
+            reply_markup=build_stats_kb(active="month", lang=lang),
         )
 
 
 @router.message(Command("advice"))
-@router.message(F.text == BTN_ADVICE)
+@router.message(F.text.in_(ALL_BTN_ADVICE))
 async def cmd_advice(message: Message, state: FSMContext) -> None:
     await state.clear()
     if message.from_user:
-        await message.answer(await format_advice_text(message.from_user.id), reply_markup=build_main_menu())
+        lang = await db.get_user_language(message.from_user.id)
+        await message.answer(await format_advice_text(message.from_user.id, lang), reply_markup=build_main_menu(lang))
 
 
 # ================== CALLBACK-ТЕР ==================
@@ -627,57 +838,76 @@ async def cmd_advice(message: Message, state: FSMContext) -> None:
 async def cb_cancel(callback: CallbackQuery, state: FSMContext) -> None:
     await callback.answer()
     await state.clear()
+    lang = await db.get_user_language(callback.from_user.id)
     if callback.message:
-        await callback.message.edit_text("Болдырылмады.")
+        await callback.message.edit_text("Отменено." if lang == "ru" else "Болдырылмады.")
 
 
 @router.callback_query(F.data == "view:today")
 async def cb_view_today(callback: CallbackQuery) -> None:
     await callback.answer()
+    lang = await db.get_user_language(callback.from_user.id)
     if callback.message:
-        await callback.message.edit_text(
-            await format_today_text(callback.from_user.id),
-            reply_markup=build_stats_kb(active="today"),
-        )
+        try:
+            await callback.message.edit_text(
+                await format_today_text(callback.from_user.id, lang),
+                reply_markup=build_stats_kb(active="today", lang=lang),
+            )
+        except TelegramBadRequest as exc:
+            if "message is not modified" not in str(exc):
+                raise
 
 
 @router.callback_query(F.data == "view:month")
 async def cb_view_month(callback: CallbackQuery) -> None:
     await callback.answer()
+    lang = await db.get_user_language(callback.from_user.id)
     if callback.message:
-        await callback.message.edit_text(
-            await format_month_stats_text(callback.from_user.id),
-            reply_markup=build_stats_kb(active="month"),
-        )
+        try:
+            await callback.message.edit_text(
+                await format_month_stats_text(callback.from_user.id, lang),
+                reply_markup=build_stats_kb(active="month", lang=lang),
+            )
+        except TelegramBadRequest as exc:
+            if "message is not modified" not in str(exc):
+                raise
 
 
 @router.callback_query(F.data == "del_last")
 async def cb_delete_last(callback: CallbackQuery) -> None:
     await callback.answer()
+    lang = await db.get_user_language(callback.from_user.id)
     deleted = await db.delete_last_expense(callback.from_user.id)
     if callback.message:
         if deleted:
-            cat = get_category_info(deleted["category"])
+            cat = get_category_info(deleted["category"], lang)
+            prefix = "Удалено" if lang == "ru" else "Өшірілді"
             await callback.message.edit_text(
-                f"🗑 Өшірілді: {cat['icon']} {cat['name']} — <b>{format_tenge(deleted['amount'])}</b>"
+                f"🗑 {prefix}: {cat['icon']} {cat['name']} — <b>{format_tenge(deleted['amount'])}</b>"
             )
         else:
-            await callback.message.edit_text("Өшіретін шығын табылмады.")
+            await callback.message.edit_text(
+                "Нет расходов для удаления." if lang == "ru" else "Өшіретін шығын табылмады."
+            )
 
 
 @router.callback_query(F.data.startswith("del_id:"))
 async def cb_delete_by_id(callback: CallbackQuery) -> None:
     await callback.answer()
+    lang = await db.get_user_language(callback.from_user.id)
     expense_id = int(callback.data.split(":", 1)[1])
     deleted = await db.delete_expense(callback.from_user.id, expense_id)
     if callback.message:
         if deleted:
-            cat = get_category_info(deleted["category"])
+            cat = get_category_info(deleted["category"], lang)
+            prefix = "Расход удалён" if lang == "ru" else "Шығын өшірілді"
             await callback.message.edit_text(
-                f"🗑 Шығын өшірілді: {cat['icon']} {cat['name']} — <b>{format_tenge(deleted['amount'])}</b>"
+                f"🗑 {prefix}: {cat['icon']} {cat['name']} — <b>{format_tenge(deleted['amount'])}</b>"
             )
         else:
-            await callback.message.edit_text("Бұл шығын бұрын өшірілген.")
+            await callback.message.edit_text(
+                "Этот расход уже удалён." if lang == "ru" else "Бұл шығын бұрын өшірілген."
+            )
 
 
 # ================== ЖЫЛДАМ БІР ХАБАРЛАМАМЕН ШЫҒЫН ЕНГІЗУ ==================
@@ -690,17 +920,28 @@ async def handle_quick_expense_text(message: Message) -> None:
     if message.text.startswith("/"):
         return
 
+    lang = await db.get_user_language(message.from_user.id)
     parsed = parse_quick_expense(message.text)
     if not parsed:
-        await message.answer(
-            "🤔 Хабарламаны түсіне алмадым.\n\n"
-            "Шығынды тез қосу үшін санат пен соманы бірге жазыңыз:\n"
-            "• <code>Тамақ 1500</code>\n"
-            "• <code>Такси 1200</code>\n"
-            "• <code>Кофе 900</code>\n\n"
-            "Немесе төмендегі мәзір батырмаларын пайдаланыңыз 👇",
-            reply_markup=build_main_menu(),
-        )
+        if lang == "ru":
+            fallback = (
+                "🤔 Не удалось распознать трату.\n\n"
+                "Напишите категорию и сумму вместе:\n"
+                "• <code>Обед 1500</code>\n"
+                "• <code>Такси 1200</code>\n"
+                "• <code>Кофе 900</code>\n\n"
+                "Или используйте кнопки меню ниже 👇"
+            )
+        else:
+            fallback = (
+                "🤔 Хабарламаны түсіне алмадым.\n\n"
+                "Шығынды тез қосу үшін санат пен соманы бірге жазыңыз:\n"
+                "• <code>Тамақ 1500</code>\n"
+                "• <code>Такси 1200</code>\n"
+                "• <code>Кофе 900</code>\n\n"
+                "Немесе төмендегі мәзір батырмаларын пайдаланыңыз 👇"
+            )
+        await message.answer(fallback, reply_markup=build_main_menu(lang))
         return
 
     cat_key, amount, comment = parsed
@@ -711,14 +952,14 @@ async def handle_quick_expense_text(message: Message) -> None:
         comment,
         message.from_user.first_name or "",
     )
-    reply_text = await format_expense_saved_text(message.from_user.id, cat_key, amount, comment)
+    reply_text = await format_expense_saved_text(message.from_user.id, cat_key, amount, comment, lang)
 
-    buttons = [[InlineKeyboardButton(text="↩️ Өшіру", callback_data=f"del_id:{created['id']}")]]
+    del_lbl = "↩️ Удалить" if lang == "ru" else "↩️ Өшіру"
+    app_lbl = "📱 Приложение" if lang == "ru" else "📱 Қосымша"
+    buttons = [[InlineKeyboardButton(text=del_lbl, callback_data=f"del_id:{created['id']}")]]
     webapp_url = get_webapp_url()
     if is_valid_https_url(webapp_url):
-        buttons[0].append(
-            InlineKeyboardButton(text="📱 Қосымша", web_app=WebAppInfo(url=webapp_url))
-        )
+        buttons[0].append(InlineKeyboardButton(text=app_lbl, web_app=WebAppInfo(url=webapp_url)))
 
     await message.answer(reply_text, reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
 
@@ -747,6 +988,7 @@ async def configure_bot_ui(bot: Bot) -> None:
         BotCommand(command="today", description="Бүгінгі шығындар"),
         BotCommand(command="budget", description="Айлық бюджетті орнату"),
         BotCommand(command="advice", description="Үнемдеу кеңестері"),
+        BotCommand(command="lang", description="Тілді ауыстыру / Сменить язык"),
         BotCommand(command="help", description="Көмек"),
     ]
     await bot.set_my_commands(commands)

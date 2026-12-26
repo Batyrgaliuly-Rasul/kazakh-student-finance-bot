@@ -28,11 +28,17 @@ class Database:
                     user_id INTEGER PRIMARY KEY,
                     first_name TEXT DEFAULT '',
                     monthly_budget REAL DEFAULT 0,
+                    language TEXT DEFAULT 'kk',
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL
                 )
                 """
             )
+            # Бар деректер базасына language бағанын қауіпсіз қосу (миграция)
+            async with db.execute("PRAGMA table_info(users)") as cursor:
+                columns = {row[1] for row in await cursor.fetchall()}
+            if "language" not in columns:
+                await db.execute("ALTER TABLE users ADD COLUMN language TEXT DEFAULT 'kk'")
             await db.execute(
                 """
                 CREATE TABLE IF NOT EXISTS expenses (
@@ -68,6 +74,34 @@ class Database:
                 (user_id, first_name, now, now),
             )
             await db.commit()
+
+    async def get_user_language(self, user_id: int) -> str:
+        async with aiosqlite.connect(self.db_path) as db:
+            async with db.execute(
+                "SELECT language FROM users WHERE user_id = ?",
+                (user_id,),
+            ) as cursor:
+                row = await cursor.fetchone()
+                lang = str(row[0]) if row and row[0] else "kk"
+                return lang if lang in ("kk", "ru") else "kk"
+
+    async def set_user_language(self, user_id: int, language: str, first_name: str = "") -> str:
+        lang = language if language in ("kk", "ru") else "kk"
+        now = datetime.now().isoformat(timespec="seconds")
+        async with aiosqlite.connect(self.db_path) as db:
+            await db.execute(
+                """
+                INSERT INTO users (user_id, first_name, monthly_budget, language, created_at, updated_at)
+                VALUES (?, ?, 0, ?, ?, ?)
+                ON CONFLICT(user_id) DO UPDATE SET
+                    language = excluded.language,
+                    first_name = CASE WHEN excluded.first_name != '' THEN excluded.first_name ELSE users.first_name END,
+                    updated_at = excluded.updated_at
+                """,
+                (user_id, first_name, lang, now, now),
+            )
+            await db.commit()
+        return lang
 
     async def get_user_budget(self, user_id: int) -> float:
         async with aiosqlite.connect(self.db_path) as db:

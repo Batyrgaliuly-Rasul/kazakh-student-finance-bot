@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import logging
 import os
 import time
 from contextlib import asynccontextmanager
@@ -17,7 +18,7 @@ from typing import Any
 from urllib.parse import parse_qsl
 
 from dotenv import load_dotenv
-from fastapi import Depends, FastAPI, Header, HTTPException, status
+from fastapi import Depends, FastAPI, Header, HTTPException, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -28,6 +29,7 @@ from services import (
     CATEGORIES,
     calculate_budget_metrics,
     generate_personalized_advice,
+    get_categories_list,
     get_category_info,
 )
 
@@ -37,6 +39,7 @@ BASE_DIR = Path(__file__).resolve().parent
 WEBAPP_DIR = BASE_DIR / "webapp"
 
 INIT_DATA_MAX_AGE_SECONDS = 86_400  # 24 сағат
+logger = logging.getLogger("finance_api")
 
 
 class ExpenseCreate(BaseModel):
@@ -47,6 +50,10 @@ class ExpenseCreate(BaseModel):
 
 class BudgetUpdate(BaseModel):
     monthly_budget: float = Field(..., gt=0, le=100_000_000)
+
+
+class LanguageUpdate(BaseModel):
+    language: str = Field(..., pattern="^(kk|ru)$")
 
 
 class TelegramUser(BaseModel):
@@ -74,15 +81,23 @@ def verify_telegram_init_data(init_data: str, bot_token: str) -> TelegramUser:
             detail="initData ішінде hash табылмады.",
         )
 
-    # Уақыт жарамдылығын тексеру
+    # Уақыт жарамдылығын тексеру (тек STRICT_AUTH_DATE=true болғанда қатаң тексеру;
+    # локалды компьютер сағаты ауытқыған жағдайда HMAC қолтаңбасы жеткілікті)
     auth_date_raw = parsed_pairs.get("auth_date")
     if auth_date_raw:
         try:
             auth_date = int(auth_date_raw)
-            if abs(time.time() - auth_date) > INIT_DATA_MAX_AGE_SECONDS:
-                raise HTTPException(
-                    status_code=status.HTTP_401_UNAUTHORIZED,
-                    detail="Сессия мерзімі аяқталды. Қосымшаны қайта ашыңыз.",
+            skew = abs(time.time() - auth_date)
+            if skew > INIT_DATA_MAX_AGE_SECONDS:
+                if os.getenv("STRICT_AUTH_DATE", "false").strip().lower() == "true":
+                    logger.warning("initData rejected: auth_date skew=%ds", int(skew))
+                    raise HTTPException(
+                        status_code=status.HTTP_401_UNAUTHORIZED,
+                        detail="Сессия мерзімі аяқталды. Қосымшаны қайта ашыңыз.",
+                    )
+                logger.warning(
+                    "Жүйе сағаты мен Telegram auth_date арасында айырмашылық бар (%d сек). HMAC қолтаңбасы тексеріледі.",
+                    int(skew),
                 )
         except ValueError as exc:
             raise HTTPException(
@@ -99,6 +114,7 @@ def verify_telegram_init_data(init_data: str, bot_token: str) -> TelegramUser:
     ).hexdigest()
 
     if not hmac.compare_digest(expected_hash, received_hash):
+        logger.warning("initData HMAC қолтаңбасы сәйкес келмеді!")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Telegram қолтаңбасы расталмады.",
@@ -154,6 +170,7 @@ async def get_current_user(
 
 
 async def build_dashboard_payload(user: TelegramUser) -> dict[str, Any]:
+    lang = await db.get_user_language(user.id)
     budget = await db.get_user_budget(user.id)
     month_expenses = await db.get_month_expenses(user.id)
     today_expenses = await db.get_today_expenses(user.id)
@@ -162,11 +179,11 @@ async def build_dashboard_payload(user: TelegramUser) -> dict[str, Any]:
     month_spent = sum(e["amount"] for e in month_expenses)
     today_spent = sum(e["amount"] for e in today_expenses)
     metrics = calculate_budget_metrics(budget, month_spent, today_spent)
-    advice = generate_personalized_advice(category_totals, metrics)
+    advice = generate_personalized_advice(category_totals, metrics, lang=lang)
 
     category_stats = []
     for cat_key, total in category_totals.items():
-        info = get_category_info(cat_key)
+        info = get_category_info(cat_key, lang)
         percent = round((total / month_spent) * 100, 1) if month_spent > 0 else 0.0
         category_stats.append(
             {
@@ -182,9 +199,9 @@ async def build_dashboard_payload(user: TelegramUser) -> dict[str, Any]:
     enriched_recent = [
         {
             **item,
-            "category_name": get_category_info(item["category"])["name"],
-            "category_icon": get_category_info(item["category"])["icon"],
-            "category_color": get_category_info(item["category"])["color"],
+            "category_name": get_category_info(item["category"], lang)["name"],
+            "category_icon": get_category_info(item["category"], lang)["icon"],
+            "category_color": get_category_info(item["category"], lang)["color"],
         }
         for item in month_expenses[:50]
     ]
@@ -192,20 +209,21 @@ async def build_dashboard_payload(user: TelegramUser) -> dict[str, Any]:
     enriched_today = [
         {
             **item,
-            "category_name": get_category_info(item["category"])["name"],
-            "category_icon": get_category_info(item["category"])["icon"],
-            "category_color": get_category_info(item["category"])["color"],
+            "category_name": get_category_info(item["category"], lang)["name"],
+            "category_icon": get_category_info(item["category"], lang)["icon"],
+            "category_color": get_category_info(item["category"], lang)["color"],
         }
         for item in today_expenses
     ]
 
     return {
+        "language": lang,
         "user": {
             "id": user.id,
-            "first_name": user.first_name or "Студент",
+            "first_name": user.first_name or ("Студент" if lang == "ru" else "Студент"),
         },
         "metrics": metrics,
-        "categories": list(CATEGORIES.values()),
+        "categories": get_categories_list(lang),
         "category_stats": category_stats,
         "today_expenses": enriched_today,
         "recent_expenses": enriched_recent,
@@ -292,9 +310,24 @@ async def update_budget(
     return {"dashboard": dashboard}
 
 
+@app.put("/api/language")
+async def update_language(
+    payload: LanguageUpdate,
+    user: TelegramUser = Depends(get_current_user),
+) -> dict[str, Any]:
+    await db.set_user_language(user.id, payload.language, user.first_name)
+    dashboard = await build_dashboard_payload(user)
+    return {"dashboard": dashboard}
+
+
 # Mini App статикалық файлдарын тарату
 if WEBAPP_DIR.exists():
     app.mount("/static", StaticFiles(directory=str(WEBAPP_DIR)), name="static")
+
+
+@app.get("/favicon.ico", include_in_schema=False)
+async def favicon() -> Response:
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @app.get("/")

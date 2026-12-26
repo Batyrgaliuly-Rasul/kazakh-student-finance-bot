@@ -1,30 +1,139 @@
 /**
- * Қаржы Көмекші — Telegram Mini App (қазақ тілінде)
- * Telegram WebApp SDK, тақырыпқа автоматты бейімделу, Chart.js және API интеграциясы.
+ * Қаржы Көмекші — Telegram Mini App (Қазақша / Русский)
+ * Адаптивті дизайн, Telegram тақырыбы, тіл ауыстыру және Chart.js.
  */
 
 const tg = window.Telegram?.WebApp || null;
 
-const KAZAKH_MONTHS = [
-  "Қаңтар",
-  "Ақпан",
-  "Наурыз",
-  "Сәуір",
-  "Мамыр",
-  "Маусым",
-  "Шілде",
-  "Тамыз",
-  "Қыркүйек",
-  "Қазан",
-  "Қараша",
-  "Желтоқсан",
-];
+const I18N = {
+  kk: {
+    appTitle: "Қаржы Көмекші",
+    tabTitles: {
+      home: "Қаржы Көмекші",
+      stats: "Статистика",
+      advice: "Бюджет және кеңестер",
+    },
+    greeting: (name) => `Сәлем, ${name}!`,
+    loading: "Деректер жүктелуде...",
+    monthlyRemaining: "Айлық бюджет қалдығы",
+    setupBtn: "Баптау ✎",
+    noBudget: "Бюджет жоқ",
+    spent: "Жұмсалды",
+    budget: "Бюджет",
+    dailyLimit: "Күнделікті лимит",
+    daysLeft: (d) => `Ай соңына дейін: ${d} күн`,
+    todaySpent: "Бүгін",
+    setBudgetFirst: "Бюджетті орнатыңыз",
+    overBy: (val) => `Асып кетті: ${val}`,
+    leftAmount: (val) => `Қалғаны: ${val}`,
+    addExpenseBtn: "Шығын қосу",
+    todayExpenses: "Бүгінгі шығындар",
+    allBtn: "Барлығы →",
+    noTodayExpenses: "Бүгін әзірге шығын тіркелмеген 🎉",
+    byCategory: "Санаттар бойынша",
+    doughnut: "Шеңберлі",
+    bar: "Бағаналы",
+    chartEmpty: "Осы айда әзірге шығын жоқ. Алғашқы шығыныңызды қосыңыз!",
+    recentOps: "Соңғы операциялар",
+    recordsCount: (n) => `${n} жазба`,
+    emptyOps: "Операциялар тізімі бос.",
+    monthlyBudgetTitle: "Айлық бюджет",
+    monthlyBudgetDesc: "Бюджетті енгізсеңіз, күнделікті лимит автоматты түрде есептеледі.",
+    saveBtn: "Сақтау",
+    savingBtn: "Сақталуда...",
+    personalAdvice: "Жеке үнемдеу кеңестері",
+    modalTitle: "Жаңа шығын қосу",
+    amountLabel: "Сома (₸)",
+    chooseCategory: "Санатты таңдаңыз",
+    commentLabel: "Түсініктеме (міндетті емес)",
+    commentPlaceholder: "Мысалы: Асханадан түскі ас",
+    navHome: "Басты бет",
+    navStats: "Статистика",
+    navAdvice: "Кеңестер",
+    invalidAmount: "Дұрыс сома енгізіңіз!",
+    invalidBudget: "Дұрыс бюджет сомасын енгізіңіз!",
+    expenseAdded: "Шығын сәтті қосылды! ✅",
+    expenseDeleted: "Шығын өшірілді 🗑",
+    confirmDelete: "Бұл шығынды өшіргіңіз келе ме?",
+    budgetSaved: (val) => `Бюджет сақталды: ${val} 🎯`,
+    langSwitched: "Тіл ауыстырылды: Қазақша 🇰🇿",
+    serverError: "Сервермен байланыс кезінде қате шықты.",
+    deleteTitle: "Өшіру",
+    months: [
+      "Қаңтар", "Ақпан", "Наурыз", "Сәуір", "Мамыр", "Маусым",
+      "Шілде", "Тамыз", "Қыркүйек", "Қазан", "Қараша", "Желтоқсан",
+    ],
+  },
+  ru: {
+    appTitle: "Финансовый Помощник",
+    tabTitles: {
+      home: "Финансовый Помощник",
+      stats: "Статистика",
+      advice: "Бюджет и советы",
+    },
+    greeting: (name) => `Привет, ${name}!`,
+    loading: "Загрузка данных...",
+    monthlyRemaining: "Остаток бюджета на месяц",
+    setupBtn: "Настроить ✎",
+    noBudget: "Нет бюджета",
+    spent: "Потрачено",
+    budget: "Бюджет",
+    dailyLimit: "Дневной лимит",
+    daysLeft: (d) => `До конца месяца: ${d} дн.`,
+    todaySpent: "Сегодня",
+    setBudgetFirst: "Укажите бюджет",
+    overBy: (val) => `Превышение: ${val}`,
+    leftAmount: (val) => `Осталось: ${val}`,
+    addExpenseBtn: "Добавить расход",
+    todayExpenses: "Расходы за сегодня",
+    allBtn: "Все →",
+    noTodayExpenses: "Сегодня расходов пока нет 🎉",
+    byCategory: "По категориям",
+    doughnut: "Круговая",
+    bar: "Столбчатая",
+    chartEmpty: "В этом месяце пока нет расходов. Добавьте первую трату!",
+    recentOps: "Последние операции",
+    recordsCount: (n) => `${n} зап.`,
+    emptyOps: "Список операций пуст.",
+    monthlyBudgetTitle: "Месячный бюджет",
+    monthlyBudgetDesc: "Укажите бюджет на месяц — дневной лимит рассчитается автоматически.",
+    saveBtn: "Сохранить",
+    savingBtn: "Сохранение...",
+    personalAdvice: "Персональные советы",
+    modalTitle: "Новый расход",
+    amountLabel: "Сумма (₸)",
+    chooseCategory: "Выберите категорию",
+    commentLabel: "Комментарий (необязательно)",
+    commentPlaceholder: "Например: Обед в столовой",
+    navHome: "Главная",
+    navStats: "Статистика",
+    navAdvice: "Советы",
+    invalidAmount: "Введите корректную сумму!",
+    invalidBudget: "Введите корректную сумму бюджета!",
+    expenseAdded: "Расход успешно добавлен! ✅",
+    expenseDeleted: "Расход удалён 🗑",
+    confirmDelete: "Удалить эту запись?",
+    budgetSaved: (val) => `Бюджет сохранён: ${val} 🎯`,
+    langSwitched: "Язык изменён: Русский 🇷🇺",
+    serverError: "Ошибка соединения с сервером.",
+    deleteTitle: "Удалить",
+    months: [
+      "Январь", "Февраль", "Март", "Апрель", "Май", "Июнь",
+      "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь",
+    ],
+  },
+};
 
+let currentLang = localStorage.getItem("app_lang") === "ru" ? "ru" : "kk";
 let dashboardData = null;
 let selectedCategory = "тамақтану";
 let chartType = "doughnut";
 let chartInstance = null;
 let currentTab = "home";
+
+function t() {
+  return I18N[currentLang] || I18N.kk;
+}
 
 // ==================== TELEGRAM ТАҚЫРЫБЫ ЖӘНЕ HAPTIC ====================
 
@@ -83,7 +192,7 @@ function formatDateTime(isoString) {
   const datePart = isoString.slice(0, 10);
   const timePart = isoString.slice(11, 16);
   const [, month, day] = datePart.split("-");
-  const monthName = KAZAKH_MONTHS[parseInt(month, 10) - 1] || month;
+  const monthName = t().months[parseInt(month, 10) - 1] || month;
   return `${parseInt(day, 10)} ${monthName.toLowerCase()}, ${timePart}`;
 }
 
@@ -114,11 +223,55 @@ function showError(message) {
   banner.classList.remove("hidden");
 }
 
+function applyStaticTexts() {
+  const tr = t();
+  document.documentElement.lang = currentLang;
+  document.title = tr.appTitle;
+
+  document.getElementById("lang-kk-btn").classList.toggle("active", currentLang === "kk");
+  document.getElementById("lang-ru-btn").classList.toggle("active", currentLang === "ru");
+
+  document.getElementById("loading-text").textContent = tr.loading;
+  document.getElementById("header-title").textContent = tr.tabTitles[currentTab] || tr.appTitle;
+  document.getElementById("label-monthly-remaining").textContent = tr.monthlyRemaining;
+  document.getElementById("quick-budget-btn").textContent = tr.setupBtn;
+  document.getElementById("label-spent").textContent = tr.spent;
+  document.getElementById("label-budget").textContent = tr.budget;
+  document.getElementById("label-daily-limit").textContent = tr.dailyLimit;
+  document.getElementById("label-today-spent").textContent = tr.todaySpent;
+  document.getElementById("label-add-expense-btn").textContent = tr.addExpenseBtn;
+  document.getElementById("label-today-expenses").textContent = tr.todayExpenses;
+  document.getElementById("go-stats-btn").textContent = tr.allBtn;
+
+  document.getElementById("label-by-category").textContent = tr.byCategory;
+  document.getElementById("chart-doughnut-btn").textContent = tr.doughnut;
+  document.getElementById("chart-bar-btn").textContent = tr.bar;
+  document.getElementById("chart-empty-state").textContent = tr.chartEmpty;
+  document.getElementById("label-recent-ops").textContent = tr.recentOps;
+
+  document.getElementById("label-monthly-budget-title").textContent = tr.monthlyBudgetTitle;
+  document.getElementById("label-monthly-budget-desc").textContent = tr.monthlyBudgetDesc;
+  document.getElementById("save-budget-btn").textContent = tr.saveBtn;
+  document.getElementById("label-personal-advice").textContent = tr.personalAdvice;
+
+  document.getElementById("label-modal-title").textContent = tr.modalTitle;
+  document.getElementById("label-amount").textContent = tr.amountLabel;
+  document.getElementById("label-choose-cat").textContent = tr.chooseCategory;
+  document.getElementById("label-comment").textContent = tr.commentLabel;
+  document.getElementById("expense-comment-input").placeholder = tr.commentPlaceholder;
+  document.getElementById("submit-expense-btn").textContent = tr.saveBtn;
+
+  document.getElementById("nav-home-label").textContent = tr.navHome;
+  document.getElementById("nav-stats-label").textContent = tr.navStats;
+  document.getElementById("nav-advice-label").textContent = tr.navAdvice;
+}
+
 // ==================== API СҰРАНЫСТАРЫ ====================
 
 async function apiRequest(path, options = {}) {
   const headers = {
     "Content-Type": "application/json",
+    "ngrok-skip-browser-warning": "true",
     ...(options.headers || {}),
   };
 
@@ -129,7 +282,7 @@ async function apiRequest(path, options = {}) {
   const response = await fetch(path, { ...options, headers });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
-    throw new Error(data.detail || "Сервермен байланыс кезінде қате шықты.");
+    throw new Error(data.detail || t().serverError);
   }
   return data;
 }
@@ -138,12 +291,42 @@ async function loadDashboard() {
   try {
     showError("");
     dashboardData = await apiRequest("/api/dashboard");
+    if (dashboardData.language && (dashboardData.language === "kk" || dashboardData.language === "ru")) {
+      currentLang = dashboardData.language;
+      localStorage.setItem("app_lang", currentLang);
+    }
     document.getElementById("loading-view").classList.add("hidden");
     document.getElementById("app-content").classList.remove("hidden");
+    applyStaticTexts();
     renderAll();
   } catch (err) {
     document.getElementById("loading-view").classList.add("hidden");
     showError(err.message);
+  }
+}
+
+async function switchLanguage(lang) {
+  if (lang !== "kk" && lang !== "ru") return;
+  if (lang === currentLang && dashboardData?.language === lang) return;
+
+  currentLang = lang;
+  localStorage.setItem("app_lang", lang);
+  haptic("light");
+  applyStaticTexts();
+
+  if (dashboardData) {
+    renderAll();
+    try {
+      const res = await apiRequest("/api/language", {
+        method: "PUT",
+        body: JSON.stringify({ language: lang }),
+      });
+      dashboardData = res.dashboard;
+      renderAll();
+      showToast(t().langSwitched);
+    } catch (err) {
+      showToast(err.message);
+    }
   }
 }
 
@@ -152,9 +335,10 @@ async function loadDashboard() {
 function renderAll() {
   if (!dashboardData) return;
 
+  const tr = t();
   const now = new Date();
-  document.getElementById("month-badge").textContent = `${KAZAKH_MONTHS[now.getMonth()]} ${now.getFullYear()}`;
-  document.getElementById("greeting-text").textContent = `Сәлем, ${dashboardData.user.first_name}!`;
+  document.getElementById("month-badge").textContent = `${tr.months[now.getMonth()]} ${now.getFullYear()}`;
+  document.getElementById("greeting-text").textContent = tr.greeting(dashboardData.user.first_name);
 
   renderHome();
   renderStats();
@@ -164,11 +348,10 @@ function renderAll() {
 
 function renderHome() {
   const m = dashboardData.metrics;
+  const tr = t();
 
-  // Айлық бюджет картасы
   const remEl = document.getElementById("remaining-budget-value");
-  remEl.textContent = m.monthly_budget > 0 ? formatTenge(m.remaining_budget) : "Бюджет жоқ";
-  remEl.classList.toggle("text-red-500", m.is_over_monthly);
+  remEl.textContent = m.monthly_budget > 0 ? formatTenge(m.remaining_budget) : tr.noBudget;
 
   document.getElementById("month-spent-value").textContent = formatTenge(m.month_spent);
   document.getElementById("month-budget-value").textContent = formatTenge(m.monthly_budget);
@@ -176,11 +359,11 @@ function renderHome() {
   const monthBar = document.getElementById("month-progress-bar");
   monthBar.style.width = `${Math.min(100, m.month_progress)}%`;
   monthBar.className = `h-full rounded-full transition-all duration-500 ${
-    m.is_over_monthly ? "bg-red-500" : m.month_progress >= 80 ? "bg-amber-500" : "bg-blue-500"
+    m.is_over_monthly ? "bg-red-300" : m.month_progress >= 80 ? "bg-amber-300" : "bg-white"
   }`;
 
-  // Күнделікті лимит картасы
-  document.getElementById("days-left-text").textContent = `Ай соңына дейін: ${m.days_left} күн`;
+  // Күнделікті лимит
+  document.getElementById("days-left-text").textContent = tr.daysLeft(m.days_left);
   document.getElementById("daily-limit-badge").textContent =
     m.monthly_budget > 0 ? formatTenge(m.daily_limit) : "—";
   document.getElementById("today-spent-value").textContent = formatTenge(m.today_spent);
@@ -191,26 +374,26 @@ function renderHome() {
   const todayRemEl = document.getElementById("today-remaining-text");
   if (m.monthly_budget <= 0) {
     dailyBar.className = "h-full rounded-full transition-all duration-500 bg-slate-400";
-    todayRemEl.textContent = "Алдымен бюджетті орнатыңыз";
-    todayRemEl.className = "font-semibold text-hint";
+    todayRemEl.textContent = tr.setBudgetFirst;
+    todayRemEl.className = "font-semibold text-hint whitespace-nowrap shrink-0";
   } else if (m.is_over_daily) {
     dailyBar.className = "h-full rounded-full transition-all duration-500 bg-red-500";
-    todayRemEl.textContent = `Асып кетті: ${formatTenge(Math.abs(m.today_remaining))}`;
-    todayRemEl.className = "font-semibold text-red-500";
+    todayRemEl.textContent = tr.overBy(formatTenge(Math.abs(m.today_remaining)));
+    todayRemEl.className = "font-bold text-red-500 whitespace-nowrap shrink-0";
   } else if (m.daily_progress >= 80) {
     dailyBar.className = "h-full rounded-full transition-all duration-500 bg-amber-500";
-    todayRemEl.textContent = `Қалғаны: ${formatTenge(m.today_remaining)}`;
-    todayRemEl.className = "font-semibold text-amber-500";
+    todayRemEl.textContent = tr.leftAmount(formatTenge(m.today_remaining));
+    todayRemEl.className = "font-bold text-amber-500 whitespace-nowrap shrink-0";
   } else {
     dailyBar.className = "h-full rounded-full transition-all duration-500 bg-emerald-500";
-    todayRemEl.textContent = `Қалғаны: ${formatTenge(m.today_remaining)}`;
-    todayRemEl.className = "font-semibold text-emerald-500";
+    todayRemEl.textContent = tr.leftAmount(formatTenge(m.today_remaining));
+    todayRemEl.className = "font-bold text-emerald-500 whitespace-nowrap shrink-0";
   }
 
   // Бүгінгі шығындар
   const todayList = document.getElementById("today-expenses-list");
   if (!dashboardData.today_expenses.length) {
-    todayList.innerHTML = `<p class="text-xs text-hint text-center py-4">Бүгін әзірге шығын тіркелмеген 🎉</p>`;
+    todayList.innerHTML = `<p class="text-xs text-hint text-center py-5">${tr.noTodayExpenses}</p>`;
     return;
   }
 
@@ -218,19 +401,19 @@ function renderHome() {
     .slice(0, 6)
     .map(
       (item) => `
-      <div class="flex items-center justify-between py-2 border-b last:border-b-0" style="border-color: var(--border-color);">
-        <div class="flex items-center gap-3 min-w-0">
+      <div class="flex items-center justify-between gap-2 py-2.5 border-b last:border-b-0" style="border-color: var(--border-color);">
+        <div class="flex items-center gap-3 min-w-0 flex-1">
           <div class="w-10 h-10 rounded-xl flex items-center justify-center text-lg shrink-0" style="background-color: ${item.category_color}22;">
             ${item.category_icon}
           </div>
-          <div class="min-w-0">
+          <div class="min-w-0 flex-1">
             <div class="text-sm font-semibold truncate">${escapeHtml(item.category_name)}</div>
             <div class="text-xs text-hint truncate">${
               item.comment ? escapeHtml(item.comment) : item.created_at.slice(11, 16)
             }</div>
           </div>
         </div>
-        <div class="text-sm font-bold shrink-0 ml-2">-${formatTenge(item.amount)}</div>
+        <div class="text-sm font-bold whitespace-nowrap shrink-0">-${formatTenge(item.amount)}</div>
       </div>
     `
     )
@@ -240,8 +423,9 @@ function renderHome() {
 function renderStats() {
   const stats = dashboardData.category_stats;
   const recent = dashboardData.recent_expenses;
+  const tr = t();
 
-  document.getElementById("recent-count-badge").textContent = `${recent.length} жазба`;
+  document.getElementById("recent-count-badge").textContent = tr.recordsCount(recent.length);
 
   const emptyState = document.getElementById("chart-empty-state");
   const chartWrapper = document.getElementById("chart-wrapper");
@@ -264,47 +448,53 @@ function renderStats() {
   breakdownEl.innerHTML = stats
     .map(
       (cat) => `
-      <div class="flex items-center justify-between text-sm">
-        <div class="flex items-center gap-2.5">
-          <span class="w-3 h-3 rounded-full shrink-0" style="background-color: ${cat.color};"></span>
-          <span>${cat.icon} ${escapeHtml(cat.name)}</span>
+      <div class="space-y-1">
+        <div class="flex items-center justify-between gap-2 text-xs">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background-color: ${cat.color};"></span>
+            <span class="font-semibold truncate">${cat.icon} ${escapeHtml(cat.name)}</span>
+          </div>
+          <div class="font-bold whitespace-nowrap shrink-0">
+            ${formatTenge(cat.total)} <span class="text-hint font-normal">(${cat.percent}%)</span>
+          </div>
         </div>
-        <div class="font-semibold">
-          ${formatTenge(cat.total)} <span class="text-xs text-hint font-normal">(${cat.percent}%)</span>
+        <div class="w-full h-1.5 rounded-full overflow-hidden" style="background-color: var(--bg-color);">
+          <div class="h-full rounded-full" style="width: ${Math.min(100, cat.percent)}%; background-color: ${cat.color};"></div>
         </div>
       </div>
     `
     )
     .join("");
 
-  // Соңғы операциялар тізімі (өшіру батырмасымен)
+  // Соңғы операциялар тізімі
   const recentEl = document.getElementById("recent-expenses-list");
   if (!recent.length) {
-    recentEl.innerHTML = `<p class="text-xs text-hint text-center py-4">Операциялар тізімі бос.</p>`;
+    recentEl.innerHTML = `<p class="text-xs text-hint text-center py-5">${tr.emptyOps}</p>`;
     return;
   }
 
   recentEl.innerHTML = recent
     .map(
       (item) => `
-      <div class="flex items-center justify-between py-2.5 border-b last:border-b-0" style="border-color: var(--border-color);">
-        <div class="flex items-center gap-3 min-w-0">
+      <div class="flex items-center justify-between gap-2 py-2.5 border-b last:border-b-0" style="border-color: var(--border-color);">
+        <div class="flex items-center gap-3 min-w-0 flex-1">
           <div class="w-10 h-10 rounded-xl flex items-center justify-center text-lg shrink-0" style="background-color: ${item.category_color}22;">
             ${item.category_icon}
           </div>
-          <div class="min-w-0">
+          <div class="min-w-0 flex-1">
             <div class="text-sm font-semibold truncate">${escapeHtml(item.category_name)}</div>
             <div class="text-xs text-hint truncate">
               ${item.comment ? `${escapeHtml(item.comment)} • ` : ""}${formatDateTime(item.created_at)}
             </div>
           </div>
         </div>
-        <div class="flex items-center gap-2 shrink-0 ml-2">
-          <span class="text-sm font-bold">-${formatTenge(item.amount)}</span>
+        <div class="flex items-center gap-2 shrink-0">
+          <span class="text-sm font-bold whitespace-nowrap">-${formatTenge(item.amount)}</span>
           <button
-            class="delete-expense-btn w-8 h-8 rounded-xl flex items-center justify-center text-xs text-red-500 bg-red-500/10 active:scale-90 transition-transform"
+            type="button"
+            class="delete-expense-btn w-8 h-8 rounded-xl flex items-center justify-center text-xs text-red-500 bg-red-500/10 active:scale-90 transition-transform shrink-0"
             data-id="${item.id}"
-            title="Өшіру"
+            title="${tr.deleteTitle}"
           >🗑</button>
         </div>
       </div>
@@ -322,8 +512,7 @@ function renderChart() {
   if (!stats.length) return;
 
   const ctx = document.getElementById("expenses-chart").getContext("2d");
-  const textColor = getComputedStyle(document.documentElement).getPropertyValue("--text-color").trim() || "#111827";
-  const hintColor = getComputedStyle(document.documentElement).getPropertyValue("--hint-color").trim() || "#6b7280";
+  const hintColor = getComputedStyle(document.documentElement).getPropertyValue("--hint-color").trim() || "#64748b";
 
   if (chartInstance) {
     chartInstance.destroy();
@@ -339,21 +528,19 @@ function renderChart() {
       labels,
       datasets: [
         {
-          label: "Шығын (₸)",
           data: values,
           backgroundColor: colors,
           borderWidth: chartType === "doughnut" ? 2 : 0,
           borderRadius: chartType === "bar" ? 8 : 0,
+          maxBarThickness: 36,
         },
       ],
     },
     options: {
       responsive: true,
-      maintainAspectRatio: true,
+      maintainAspectRatio: false,
       plugins: {
-        legend: {
-          display: false,
-        },
+        legend: { display: false },
         tooltip: {
           callbacks: {
             label: (context) => ` ${formatTenge(context.raw)}`,
@@ -364,17 +551,16 @@ function renderChart() {
         chartType === "bar"
           ? {
               x: {
-                ticks: { color: hintColor, font: { size: 11 } },
+                ticks: { color: hintColor, font: { size: 10 }, maxRotation: 0, autoSkip: false },
                 grid: { display: false },
               },
               y: {
-                ticks: { color: hintColor, font: { size: 11 } },
+                ticks: { color: hintColor, font: { size: 10 } },
                 grid: { color: "rgba(148, 163, 184, 0.15)" },
               },
             }
           : undefined,
-      cutout: chartType === "doughnut" ? "64%" : undefined,
-      color: textColor,
+      cutout: chartType === "doughnut" ? "66%" : undefined,
     },
   });
 }
@@ -402,7 +588,7 @@ function renderAdvice() {
       const icon = tip.type === "warning" ? "⚠️" : tip.type === "info" ? "🎯" : "✅";
       return `
         <div class="p-3.5 rounded-2xl border ${accentBorder}">
-          <div class="text-sm font-bold mb-1">${icon} ${escapeHtml(tip.title)}</div>
+          <div class="text-xs font-bold mb-1 leading-snug">${icon} ${escapeHtml(tip.title)}</div>
           <p class="text-xs leading-relaxed text-hint">${escapeHtml(tip.text)}</p>
         </div>
       `;
@@ -417,11 +603,11 @@ function renderModalCategories() {
       (cat) => `
       <button
         type="button"
-        class="cat-tile ${cat.key === selectedCategory ? "selected" : ""} p-2.5 rounded-2xl flex flex-col items-center justify-center gap-1"
+        class="cat-tile ${cat.key === selectedCategory ? "selected" : ""} px-2 py-2 rounded-2xl flex flex-col items-center justify-center gap-1"
         data-category="${cat.key}"
       >
         <span class="text-2xl leading-none">${cat.icon}</span>
-        <span class="text-xs font-semibold truncate w-full text-center">${escapeHtml(cat.name)}</span>
+        <span class="text-[11px] font-bold truncate w-full text-center">${escapeHtml(cat.name)}</span>
       </button>
     `
     )
@@ -442,20 +628,16 @@ function switchTab(tabName) {
   currentTab = tabName;
   haptic("light");
 
-  ["home", "stats", "advice"].forEach((t) => {
-    document.getElementById(`tab-${t}`).classList.toggle("hidden", t !== tabName);
+  ["home", "stats", "advice"].forEach((tab) => {
+    document.getElementById(`tab-${tab}`).classList.toggle("hidden", tab !== tabName);
   });
 
   document.querySelectorAll(".nav-item").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.tab === tabName);
   });
 
-  const titles = {
-    home: "Қаржы Көмекші",
-    stats: "Статистика",
-    advice: "Бюджет және кеңестер",
-  };
-  document.getElementById("header-title").textContent = titles[tabName] || "Қаржы Көмекші";
+  document.getElementById("header-title").textContent = t().tabTitles[tabName] || t().appTitle;
+  window.scrollTo({ top: 0, behavior: "smooth" });
 
   if (tabName === "stats" && dashboardData?.category_stats?.length) {
     setTimeout(renderChart, 40);
@@ -465,6 +647,7 @@ function switchTab(tabName) {
 function openAddModal() {
   haptic("light");
   document.getElementById("add-expense-modal").classList.remove("hidden");
+  document.body.style.overflow = "hidden";
   const amountInput = document.getElementById("expense-amount-input");
   amountInput.value = "";
   document.getElementById("expense-comment-input").value = "";
@@ -473,6 +656,7 @@ function openAddModal() {
 
 function closeAddModal() {
   document.getElementById("add-expense-modal").classList.add("hidden");
+  document.body.style.overflow = "";
 }
 
 async function handleAddExpense(event) {
@@ -480,15 +664,16 @@ async function handleAddExpense(event) {
   const amountInput = document.getElementById("expense-amount-input");
   const commentInput = document.getElementById("expense-comment-input");
   const submitBtn = document.getElementById("submit-expense-btn");
+  const tr = t();
 
   const amount = parseFloat(amountInput.value);
   if (!amount || amount <= 0) {
-    showToast("Дұрыс сома енгізіңіз!");
+    showToast(tr.invalidAmount);
     return;
   }
 
   submitBtn.disabled = true;
-  submitBtn.textContent = "Сақталуда...";
+  submitBtn.textContent = tr.savingBtn;
 
   try {
     const res = await apiRequest("/api/expenses", {
@@ -503,18 +688,19 @@ async function handleAddExpense(event) {
     renderAll();
     closeAddModal();
     haptic("success");
-    showToast("Шығын сәтті қосылды! ✅");
+    showToast(tr.expenseAdded);
   } catch (err) {
     haptic("error");
     showToast(err.message);
   } finally {
     submitBtn.disabled = false;
-    submitBtn.textContent = "Сақтау";
+    submitBtn.textContent = tr.saveBtn;
   }
 }
 
 async function handleDeleteExpense(expenseId) {
-  const confirmed = window.confirm("Бұл шығынды өшіргіңіз келе ме?");
+  const tr = t();
+  const confirmed = window.confirm(tr.confirmDelete);
   if (!confirmed) return;
 
   try {
@@ -524,7 +710,7 @@ async function handleDeleteExpense(expenseId) {
     dashboardData = res.dashboard;
     renderAll();
     haptic("success");
-    showToast("Шығын өшірілді 🗑");
+    showToast(tr.expenseDeleted);
   } catch (err) {
     haptic("error");
     showToast(err.message);
@@ -534,9 +720,10 @@ async function handleDeleteExpense(expenseId) {
 async function handleSaveBudget(amountOverride = null) {
   const input = document.getElementById("budget-input");
   const amount = amountOverride !== null ? amountOverride : parseFloat(input.value);
+  const tr = t();
 
   if (!amount || amount <= 0) {
-    showToast("Дұрыс бюджет сомасын енгізіңіз!");
+    showToast(tr.invalidBudget);
     return;
   }
 
@@ -549,7 +736,7 @@ async function handleSaveBudget(amountOverride = null) {
     input.value = Math.round(amount);
     renderAll();
     haptic("success");
-    showToast(`Бюджет сақталды: ${formatTenge(amount)} 🎯`);
+    showToast(tr.budgetSaved(formatTenge(amount)));
   } catch (err) {
     haptic("error");
     showToast(err.message);
@@ -565,6 +752,12 @@ function initApp() {
     applyTelegramTheme();
     tg.onEvent("themeChanged", applyTelegramTheme);
   }
+
+  applyStaticTexts();
+
+  // Тіл ауыстырғыш
+  document.getElementById("lang-kk-btn").addEventListener("click", () => switchLanguage("kk"));
+  document.getElementById("lang-ru-btn").addEventListener("click", () => switchLanguage("ru"));
 
   // Навигация
   document.querySelectorAll(".nav-item").forEach((btn) => {
@@ -595,16 +788,16 @@ function initApp() {
 
   doughnutBtn.addEventListener("click", () => {
     chartType = "doughnut";
-    doughnutBtn.className = "px-2.5 py-1 rounded-lg btn-primary";
-    barBtn.className = "px-2.5 py-1 rounded-lg text-hint";
+    doughnutBtn.className = "px-2.5 py-1 rounded-lg btn-primary whitespace-nowrap";
+    barBtn.className = "px-2.5 py-1 rounded-lg text-hint whitespace-nowrap";
     haptic("light");
     renderChart();
   });
 
   barBtn.addEventListener("click", () => {
     chartType = "bar";
-    barBtn.className = "px-2.5 py-1 rounded-lg btn-primary";
-    doughnutBtn.className = "px-2.5 py-1 rounded-lg text-hint";
+    barBtn.className = "px-2.5 py-1 rounded-lg btn-primary whitespace-nowrap";
+    doughnutBtn.className = "px-2.5 py-1 rounded-lg text-hint whitespace-nowrap";
     haptic("light");
     renderChart();
   });

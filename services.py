@@ -13,36 +13,48 @@ CATEGORIES: dict[str, dict[str, str]] = {
     "тамақтану": {
         "key": "тамақтану",
         "name": "Тамақтану",
+        "name_kk": "Тамақтану",
+        "name_ru": "Еда",
         "icon": "🍽️",
         "color": "#f97316",
     },
     "көлік": {
         "key": "көлік",
         "name": "Көлік",
+        "name_kk": "Көлік",
+        "name_ru": "Транспорт",
         "icon": "🚌",
         "color": "#3b82f6",
     },
     "ойын-сауық": {
         "key": "ойын-сауық",
         "name": "Ойын-сауық",
+        "name_kk": "Ойын-сауық",
+        "name_ru": "Развлечения",
         "icon": "🎮",
         "color": "#a855f7",
     },
     "киім-кешек": {
         "key": "киім-кешек",
         "name": "Киім-кешек",
+        "name_kk": "Киім-кешек",
+        "name_ru": "Одежда",
         "icon": "👕",
         "color": "#ec4899",
     },
     "оқу": {
         "key": "оқу",
         "name": "Оқу",
+        "name_kk": "Оқу",
+        "name_ru": "Учёба",
         "icon": "📚",
         "color": "#10b981",
     },
     "басқа": {
         "key": "басқа",
         "name": "Басқа",
+        "name_kk": "Басқа",
+        "name_ru": "Другое",
         "icon": "📦",
         "color": "#64748b",
     },
@@ -314,15 +326,126 @@ GENERAL_TIPS: list[dict[str, str]] = [
     },
 ]
 
+CATEGORY_ADVICE_RU: dict[str, list[dict[str, str]]] = {
+    "тамақтану": [
+        {
+            "title": "Готовьте дома и берите еду с собой",
+            "text": "Ежедневные походы в столовую и кафе съедают большую часть бюджета. Ланчбокс из дома экономит 15 000–25 000 ₸ в месяц.",
+        },
+        {
+            "title": "Контролируйте кофе и напитки",
+            "text": "Кофе за 900 ₸ каждый день — это ~27 000 ₸ в месяц. Попробуйте брать чай или кофе в термосе.",
+        },
+        {
+            "title": "Покупайте продукты по списку",
+            "text": "Не ходите в магазин голодным и составляйте список на неделю — это снижает импульсивные покупки на 30%.",
+        },
+    ],
+    "көлік": [
+        {
+            "title": "Используйте проездной вместо такси",
+            "text": "Студенческий проездной и автобус в 5–10 раз дешевле такси. Оставляйте такси только на срочные случаи.",
+        },
+        {
+            "title": "Выходите на 15 минут раньше",
+            "text": "Запас времени избавляет от необходимости вызывать дорогое такси из-за опоздания.",
+        },
+        {
+            "title": "Проходите 1–2 остановки пешком",
+            "text": "Это полезно для здоровья и заметно снижает расходы на транспорт к концу месяца.",
+        },
+    ],
+    "ойын-сауық": [
+        {
+            "title": "Поставьте недельный лимит на отдых",
+            "text": "Старайтесь тратить на развлечения и встречи с друзьями не более 15% месячного бюджета.",
+        },
+        {
+            "title": "Пользуйтесь студенческими скидками",
+            "text": "По студенческому билету в кино, музеях и на мероприятиях часто действуют скидки 20–50%.",
+        },
+        {
+            "title": "Проверьте активные подписки",
+            "text": "Отключите сервисы, которыми редко пользуетесь, или объединитесь с друзьями в семейный тариф.",
+        },
+    ],
+    "киім-кешек": [
+        {
+            "title": "Используйте «правило 24 часов»",
+            "text": "Не покупайте понравившуюся вещь сразу — подождите сутки. Часто импульсивное желание проходит.",
+        },
+        {
+            "title": "Ждите сезонных распродаж",
+            "text": "Покупка базовых вещей на распродажах помогает сохранить 30–40% бюджета.",
+        },
+        {
+            "title": "Собирайте капсульный гардероб",
+            "text": "Базовые вещи, которые легко сочетаются друг с другом, избавляют от лишних трат.",
+        },
+    ],
+    "оқу": [
+        {
+            "title": "Используйте электронные учебники и библиотеку",
+            "text": "Перед покупкой дорогих книг проверьте университетскую библиотеку или электронную версию.",
+        },
+        {
+            "title": "Экономьте на печати",
+            "text": "Храните конспекты на ноутбуке/планшете или используйте двустороннюю печать.",
+        },
+        {
+            "title": "Пользуйтесь бесплатными ресурсами",
+            "text": "Coursera Financial Aid, Stepik и GitHub Student Pack дают студентам множество бесплатных инструментов.",
+        },
+    ],
+    "басқа": [
+        {
+            "title": "Уточняйте мелкие траты",
+            "text": "Мелкие покупки в категории «Другое» незаметно складываются в крупную сумму. Добавляйте короткий комментарий.",
+        },
+        {
+            "title": "Откладывайте 10% сразу",
+            "text": "В день получения стипендии или дохода переводите 10% в резерв — это основа финансовой подушки.",
+        },
+        {
+            "title": "Устраивайте «день без трат»",
+            "text": "Один день в неделю без покупок отлично тренирует финансовую дисциплину.",
+        },
+    ],
+}
+
+GENERAL_TIPS_RU: list[dict[str, str]] = [
+    {
+        "title": "Попробуйте правило 50 / 30 / 20",
+        "text": "50% бюджета — на базовые нужды (еда, транспорт), 30% — на желания, 20% — в накопления или учёбу.",
+    },
+    {
+        "title": "Записывайте траты сразу",
+        "text": "Напишите в чат «Кофе 900» или «Такси 1200» за 2 секунды — к концу месяца вы точно увидите, куда уходят деньги.",
+    },
+]
+
 
 def format_tenge(amount: float) -> str:
-    """Соманы қазақша әдемі форматтау: 80 000 ₸"""
+    """Соманы әдемі форматтау: 80 000 ₸"""
     rounded = round(amount)
     return f"{rounded:,}".replace(",", " ") + " ₸"
 
 
-def get_category_info(category_key: str) -> dict[str, str]:
-    return CATEGORIES.get(category_key, CATEGORIES["басқа"])
+def get_category_info(category_key: str, lang: str = "kk") -> dict[str, str]:
+    base = CATEGORIES.get(category_key, CATEGORIES["басқа"])
+    localized_name = base["name_ru"] if lang == "ru" else base["name_kk"]
+    return {
+        "key": base["key"],
+        "name": localized_name,
+        "name_kk": base["name_kk"],
+        "name_ru": base["name_ru"],
+        "icon": base["icon"],
+        "color": base["color"],
+    }
+
+
+def get_categories_list(lang: str = "kk") -> list[dict[str, str]]:
+    return [get_category_info(key, lang) for key in CATEGORIES]
 
 
 def detect_category(text: str) -> str:
@@ -456,11 +579,13 @@ def calculate_budget_metrics(
 def generate_personalized_advice(
     category_totals: dict[str, float],
     metrics: dict[str, Any],
+    lang: str = "kk",
 ) -> dict[str, Any]:
     """
     Пайдаланушының ең көп шығын жұмсаған санатын талдап,
-    қазақ тілінде жеке үнемдеу кеңестерін құрастырады.
+    таңдалған тілде (kk/ru) жеке үнемдеу кеңестерін құрастырады.
     """
+    is_ru = lang == "ru"
     total_spent = sum(category_totals.values())
     tips: list[dict[str, str]] = []
     top_category: str | None = None
@@ -471,55 +596,81 @@ def generate_personalized_advice(
         tips.append(
             {
                 "type": "info",
-                "title": "Айлық бюджетіңізді орнатыңыз",
-                "text": "Күнделікті лимитті дәл есептеу үшін айлық бюджетіңізді (мысалы, 80 000 ₸) енгізіңіз.",
+                "title": "Установите месячный бюджет" if is_ru else "Айлық бюджетіңізді орнатыңыз",
+                "text": (
+                    "Укажите месячный бюджет (например, 80 000 ₸), чтобы точно рассчитывать дневной лимит."
+                    if is_ru
+                    else "Күнделікті лимитті дәл есептеу үшін айлық бюджетіңізді (мысалы, 80 000 ₸) енгізіңіз."
+                ),
             }
         )
     elif metrics["is_over_monthly"]:
         tips.append(
             {
                 "type": "warning",
-                "title": "Айлық бюджеттен асып кеттіңіз",
-                "text": f"Бюджеттен {format_tenge(abs(metrics['remaining_budget']))} артық жұмсалды. Ай соңына дейін тек ең қажетті шығындарды қалдырыңыз.",
+                "title": "Превышен месячный бюджет" if is_ru else "Айлық бюджеттен асып кеттіңіз",
+                "text": (
+                    f"Вы превысили бюджет на {format_tenge(abs(metrics['remaining_budget']))}. До конца месяца оставьте только самые необходимые траты."
+                    if is_ru
+                    else f"Бюджеттен {format_tenge(abs(metrics['remaining_budget']))} артық жұмсалды. Ай соңына дейін тек ең қажетті шығындарды қалдырыңыз."
+                ),
             }
         )
     elif metrics["is_over_daily"]:
         tips.append(
             {
                 "type": "warning",
-                "title": "Бүгінгі лимиттен асып кеттіңіз",
-                "text": f"Бүгінгі лимиттен {format_tenge(abs(metrics['today_remaining']))} артық кетті. Ертеңгі күннің лимитін сақтап, теңгерімді қалпына келтіріңіз.",
+                "title": "Превышен дневной лимит" if is_ru else "Бүгінгі лимиттен асып кеттіңіз",
+                "text": (
+                    f"Сегодня потрачено на {format_tenge(abs(metrics['today_remaining']))} больше лимита. Постарайтесь уложиться в лимит завтра."
+                    if is_ru
+                    else f"Бүгінгі лимиттен {format_tenge(abs(metrics['today_remaining']))} артық кетті. Ертеңгі күннің лимитін сақтап, теңгерімді қалпына келтіріңіз."
+                ),
             }
         )
     elif metrics["month_progress"] >= 80:
         tips.append(
             {
                 "type": "warning",
-                "title": "Бюджеттің 80%-дан астамы жұмсалды",
-                "text": f"Ай соңына дейін {metrics['days_left']} күн қалды. Қалған {format_tenge(metrics['remaining_budget'])} соманы үнемдеп жұмсаңыз.",
+                "title": "Израсходовано более 80% бюджета" if is_ru else "Бюджеттің 80%-дан астамы жұмсалды",
+                "text": (
+                    f"До конца месяца осталось {metrics['days_left']} дн. Распределяйте оставшиеся {format_tenge(metrics['remaining_budget'])} экономно."
+                    if is_ru
+                    else f"Ай соңына дейін {metrics['days_left']} күн қалды. Қалған {format_tenge(metrics['remaining_budget'])} соманы үнемдеп жұмсаңыз."
+                ),
             }
         )
 
     # 2. Ең көп шығын кеткен санат бойынша жеке кеңестер
+    advice_map = CATEGORY_ADVICE_RU if is_ru else CATEGORY_ADVICE
+    general_map = GENERAL_TIPS_RU if is_ru else GENERAL_TIPS
+
     if total_spent > 0 and category_totals:
         top_category, top_amount = max(category_totals.items(), key=lambda item: item[1])
         top_share = round((top_amount / total_spent) * 100, 1)
-        cat_info = get_category_info(top_category)
+        cat_info = get_category_info(top_category, lang)
         summary = (
-            f"Осы айда ең көп шығын «{cat_info['icon']} {cat_info['name']}» санатына кетті — "
+            f"В этом месяце больше всего потрачено на «{cat_info['icon']} {cat_info['name']}» — "
+            f"{format_tenge(top_amount)} ({top_share:.0f}% всех расходов)."
+            if is_ru
+            else f"Осы айда ең көп шығын «{cat_info['icon']} {cat_info['name']}» санатына кетті — "
             f"{format_tenge(top_amount)} (барлық шығынның {top_share:.0f}%-ы)."
         )
-        for item in CATEGORY_ADVICE.get(top_category, CATEGORY_ADVICE["басқа"]):
+        for item in advice_map.get(top_category, advice_map["басқа"]):
             tips.append({"type": "category", **item})
     else:
-        summary = "Осы айда әзірге шығындар тіркелмеген. Алғашқы шығыныңызды қосып, жеке талдау алыңыз!"
-        for item in GENERAL_TIPS:
+        summary = (
+            "В этом месяце пока нет расходов. Добавьте первую трату, чтобы получить персональный анализ!"
+            if is_ru
+            else "Осы айда әзірге шығындар тіркелмеген. Алғашқы шығыныңызды қосып, жеке талдау алыңыз!"
+        )
+        for item in general_map:
             tips.append({"type": "general", **item})
 
     return {
         "summary": summary,
         "top_category": top_category,
-        "top_category_name": get_category_info(top_category)["name"] if top_category else None,
+        "top_category_name": get_category_info(top_category, lang)["name"] if top_category else None,
         "top_share": top_share,
         "tips": tips,
     }
