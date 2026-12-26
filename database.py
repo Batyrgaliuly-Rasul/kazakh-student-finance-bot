@@ -48,6 +48,7 @@ class Database:
                     amount REAL NOT NULL,
                     comment TEXT DEFAULT '',
                     recipient TEXT DEFAULT '',
+                    direction TEXT DEFAULT 'out',
                     created_at TEXT NOT NULL,
                     external_hash TEXT DEFAULT '',
                     FOREIGN KEY (user_id) REFERENCES users (user_id) ON DELETE CASCADE
@@ -60,6 +61,8 @@ class Database:
                 await db.execute("ALTER TABLE expenses ADD COLUMN external_hash TEXT DEFAULT ''")
             if "recipient" not in exp_columns:
                 await db.execute("ALTER TABLE expenses ADD COLUMN recipient TEXT DEFAULT ''")
+            if "direction" not in exp_columns:
+                await db.execute("ALTER TABLE expenses ADD COLUMN direction TEXT DEFAULT 'out'")
             await db.execute(
                 """
                 CREATE INDEX IF NOT EXISTS idx_expenses_user_created
@@ -159,20 +162,22 @@ class Database:
         created_at: str | None = None,
         external_hash: str = "",
         recipient: str = "",
+        direction: str = "out",
     ) -> dict[str, Any]:
         now = created_at or datetime.now().isoformat(timespec="seconds")
         clean_recipient = recipient.strip()
         clean_comment = comment.strip()
+        clean_direction = "in" if direction == "in" else "out"
         if category == "аударымдар" and not clean_recipient and clean_comment:
             clean_recipient = clean_comment
         await self.ensure_user(user_id, first_name)
         async with aiosqlite.connect(self.db_path) as db:
             cursor = await db.execute(
                 """
-                INSERT INTO expenses (user_id, category, amount, comment, recipient, created_at, external_hash)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO expenses (user_id, category, amount, comment, recipient, direction, created_at, external_hash)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                (user_id, category, amount, clean_comment, clean_recipient, now, external_hash),
+                (user_id, category, amount, clean_comment, clean_recipient, clean_direction, now, external_hash),
             )
             expense_id = cursor.lastrowid
             await db.commit()
@@ -183,6 +188,7 @@ class Database:
             "amount": float(amount),
             "comment": clean_comment,
             "recipient": clean_recipient,
+            "direction": clean_direction,
             "created_at": now,
         }
 
@@ -193,12 +199,14 @@ class Database:
         first_name: str = "",
     ) -> dict[str, Any]:
         """
-        PDF үзіндіден шығындарды топтап сақтайды (external_hash арқылы дубликаттарды өткізіп жібереді).
+        PDF үзіндіден операцияларды топтап сақтайды (external_hash арқылы дубликаттарды өткізіп жібереді).
         """
         await self.ensure_user(user_id, first_name)
         imported_count = 0
         skipped_count = 0
         imported_total = 0.0
+        imported_incoming_count = 0
+        imported_incoming_total = 0.0
         category_breakdown: dict[str, float] = {}
 
         async with aiosqlite.connect(self.db_path) as db:
@@ -216,17 +224,20 @@ class Database:
 
                 clean_recipient = str(item.get("recipient", "")).strip()
                 clean_comment = str(item.get("comment", "")).strip()
+                clean_direction = "in" if item.get("direction") == "in" else "out"
+                amt = float(item["amount"])
                 await db.execute(
                     """
-                    INSERT INTO expenses (user_id, category, amount, comment, recipient, created_at, external_hash)
-                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    INSERT INTO expenses (user_id, category, amount, comment, recipient, direction, created_at, external_hash)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         user_id,
                         item["category"],
-                        float(item["amount"]),
+                        amt,
                         clean_comment,
                         clean_recipient,
+                        clean_direction,
                         item["date_iso"],
                         ext_hash,
                     ),
@@ -234,9 +245,13 @@ class Database:
                 if ext_hash:
                     existing_hashes.add(ext_hash)
                 imported_count += 1
-                imported_total += float(item["amount"])
-                cat = item["category"]
-                category_breakdown[cat] = category_breakdown.get(cat, 0.0) + float(item["amount"])
+                if clean_direction == "in":
+                    imported_incoming_count += 1
+                    imported_incoming_total += amt
+                else:
+                    imported_total += amt
+                    cat = item["category"]
+                    category_breakdown[cat] = category_breakdown.get(cat, 0.0) + amt
 
             await db.commit()
 
@@ -244,6 +259,8 @@ class Database:
             "imported_count": imported_count,
             "skipped_count": skipped_count,
             "imported_total": round(imported_total, 2),
+            "imported_incoming_count": imported_incoming_count,
+            "imported_incoming_total": round(imported_incoming_total, 2),
             "category_breakdown": category_breakdown,
         }
 
@@ -275,7 +292,7 @@ class Database:
                 """
                 SELECT id, user_id, category, amount, comment, created_at
                 FROM expenses
-                WHERE user_id = ?
+                WHERE user_id = ? AND COALESCE(direction, 'out') = 'out'
                 ORDER BY id DESC
                 LIMIT 1
                 """,
@@ -294,9 +311,9 @@ class Database:
             db.row_factory = aiosqlite.Row
             async with db.execute(
                 """
-                SELECT id, user_id, category, amount, comment, recipient, created_at
+                SELECT id, user_id, category, amount, comment, recipient, direction, created_at
                 FROM expenses
-                WHERE user_id = ? AND date(created_at) = ?
+                WHERE user_id = ? AND COALESCE(direction, 'out') = 'out' AND date(created_at) = ?
                 ORDER BY created_at DESC, id DESC
                 """,
                 (user_id, today_str),
@@ -312,9 +329,9 @@ class Database:
     ) -> list[dict[str, Any]]:
         month_str = year_month or date.today().strftime("%Y-%m")
         query = """
-            SELECT id, user_id, category, amount, comment, recipient, created_at
+            SELECT id, user_id, category, amount, comment, recipient, direction, created_at
             FROM expenses
-            WHERE user_id = ? AND strftime('%Y-%m', created_at) = ?
+            WHERE user_id = ? AND COALESCE(direction, 'out') = 'out' AND strftime('%Y-%m', created_at) = ?
             ORDER BY created_at DESC, id DESC
         """
         params: list[Any] = [user_id, month_str]
@@ -333,13 +350,14 @@ class Database:
         user_id: int,
         year_month: str | None = None,
     ) -> dict[str, Any]:
-        """Адамдарға жасалған аударымдар тізімі мен алушылар бойынша қорытынды."""
+        """Адамдармен екі жақты аударымдар (кімге жібердім және кім маған жіберді)."""
         month_str = year_month or date.today().strftime("%Y-%m")
         async with aiosqlite.connect(self.db_path) as db:
             db.row_factory = aiosqlite.Row
             async with db.execute(
                 """
                 SELECT id, amount, comment,
+                       COALESCE(direction, 'out') AS direction,
                        CASE WHEN recipient != '' THEN recipient
                             WHEN comment != '' THEN comment
                             ELSE 'Алушы' END AS recipient,
@@ -355,26 +373,49 @@ class Database:
                 history = [dict(r) for r in await cursor.fetchall()]
 
         grouped: dict[str, dict[str, Any]] = {}
-        total_transferred = 0.0
+        total_outgoing = 0.0
+        total_incoming = 0.0
+
         for row in history:
             name = str(row["recipient"]).strip() or "Алушы"
             amt = float(row["amount"])
-            total_transferred += amt
+            direction = "in" if row["direction"] == "in" else "out"
+            if direction == "in":
+                total_incoming += amt
+            else:
+                total_outgoing += amt
+
             if name not in grouped:
                 grouped[name] = {
                     "recipient": name,
+                    "outgoing": 0.0,
+                    "incoming": 0.0,
+                    "net": 0.0,
                     "total": 0.0,
                     "count": 0,
+                    "out_count": 0,
+                    "in_count": 0,
                     "last_date": row["created_at"],
                 }
-            grouped[name]["total"] = round(grouped[name]["total"] + amt, 2)
+            if direction == "in":
+                grouped[name]["incoming"] = round(grouped[name]["incoming"] + amt, 2)
+                grouped[name]["in_count"] += 1
+            else:
+                grouped[name]["outgoing"] = round(grouped[name]["outgoing"] + amt, 2)
+                grouped[name]["out_count"] += 1
+
             grouped[name]["count"] += 1
+            grouped[name]["total"] = round(grouped[name]["outgoing"] + grouped[name]["incoming"], 2)
+            grouped[name]["net"] = round(grouped[name]["incoming"] - grouped[name]["outgoing"], 2)
 
         by_recipient = sorted(grouped.values(), key=lambda x: -x["total"])
         return {
-            "total_transferred": round(total_transferred, 2),
+            "total_transferred": round(total_outgoing, 2),
+            "total_outgoing": round(total_outgoing, 2),
+            "total_incoming": round(total_incoming, 2),
+            "net_balance": round(total_incoming - total_outgoing, 2),
             "by_recipient": by_recipient,
-            "history": history[:100],
+            "history": history[:120],
         }
 
     async def get_category_totals(
@@ -388,7 +429,7 @@ class Database:
                 """
                 SELECT category, SUM(amount) as total
                 FROM expenses
-                WHERE user_id = ? AND strftime('%Y-%m', created_at) = ?
+                WHERE user_id = ? AND COALESCE(direction, 'out') = 'out' AND strftime('%Y-%m', created_at) = ?
                 GROUP BY category
                 ORDER BY total DESC
                 """,

@@ -26,6 +26,7 @@ class ParsedTransaction:
     comment: str
     external_hash: str
     recipient: str = ""
+    direction: str = "out"
 
 
 @dataclass
@@ -81,11 +82,32 @@ SKIP_LINE_MARKERS = (
     "кезең ішінде",
     "выписка по",
     "үзінді көшірме",
-    "пополнение",
-    "толықтыру",
     "возврат",
     "қайтару",
     "бонус",
+)
+
+NON_PERSON_INCOME_MARKERS = (
+    "банкомат",
+    "терминал",
+    "депозит",
+    "кэшбэк",
+    "cashback",
+    "бонус",
+    "возврат",
+    "қайтару",
+    "зарплата",
+    "жалақы",
+    "стипендия",
+    "stipend",
+    "salary",
+    "atm",
+    "terminal",
+    "deposit",
+    "касса",
+    "kaspi red",
+    "кредит",
+    "рассрочка",
 )
 
 
@@ -170,8 +192,20 @@ TRANSFER_MARKERS = (
     "картаға",
 )
 
+INCOMING_PERSON_MARKERS = (
+    "перевод",
+    "аударым",
+    "transfer",
+    "p2p",
+    "пополнение",
+    "толықтыру",
+    "от ",
+    "клиента kaspi",
+    "kaspi клиентінен",
+)
+
 RECIPIENT_NOISE_RE = re.compile(
-    r"\b(?:перевод|аударым|transfer|p2p|клиенту\s+kaspi|kaspi\s+клиентіне|kaspi\s+gold|на\s+карту|картаға|по\s+номеру\s+телефона|телефон\s+нөмірі\s+бойынша|в\s+другой\s+банк|басқа\s+банкке)\b",
+    r"\b(?:перевод|аударым|transfer|p2p|пополнение|толықтыру|от|клиента\s+kaspi|kaspi\s+клиентінен|клиенту\s+kaspi|kaspi\s+клиентіне|kaspi\s+gold|на\s+карту|картаға|с\s+карты|картадан|по\s+номеру\s+телефона|телефон\s+нөмірі\s+бойынша|в\s+другой\s+банк|басқа\s+банкке)\b",
     re.IGNORECASE,
 )
 
@@ -186,8 +220,8 @@ def _extract_recipient_from_transfer(desc_raw: str) -> str:
 
 def parse_bank_statement_pdf(pdf_bytes: bytes) -> StatementParseResult:
     """
-    PDF файлынан шығыс транзакцияларын оқып шығады.
-    Тек теріс сомасы бар (шығын) жолдарды алады.
+    PDF файлынан шығыс транзакцияларын ('-') және адамдардан түскен
+    кіріс аударымдарды ('+') оқып шығады.
     """
     lines, total_pages, full_text = _extract_lines_from_pdf(pdf_bytes)
     bank_name = _detect_bank(full_text)
@@ -208,15 +242,24 @@ def parse_bank_statement_pdf(pdf_bytes: bytes) -> StatementParseResult:
         if not date_iso:
             continue
 
-        # Егер '+' белгісімен кіріс болса және теріс сома болмаса — өткізіп жібереміз
         neg_match = NEGATIVE_AMOUNT_RE.search(line)
-        if not neg_match:
-            if POSITIVE_AMOUNT_RE.search(line):
+        pos_match = POSITIVE_AMOUNT_RE.search(line)
+
+        if neg_match:
+            chosen_match = neg_match
+            direction = "out"
+        elif pos_match:
+            if any(marker in lowered for marker in NON_PERSON_INCOME_MARKERS):
                 continue
+            if not any(marker in lowered for marker in INCOMING_PERSON_MARKERS):
+                continue
+            chosen_match = pos_match
+            direction = "in"
+        else:
             continue
 
-        whole = neg_match.group(1).replace(" ", "").replace("\u00a0", "")
-        frac = neg_match.group(2) or "00"
+        whole = chosen_match.group(1).replace(" ", "").replace("\u00a0", "")
+        frac = chosen_match.group(2) or "00"
         try:
             amount = float(f"{whole}.{frac}")
         except ValueError:
@@ -227,25 +270,31 @@ def parse_bank_statement_pdf(pdf_bytes: bytes) -> StatementParseResult:
 
         # Сипаттаманы бөліп алу (күн мен соманы алып тастаймыз)
         desc_raw = (
-            line[: neg_match.start()] + " " + line[neg_match.end() :]
+            line[: chosen_match.start()] + " " + line[chosen_match.end() :]
         )
         desc_raw = desc_raw.replace(date_match.group(0), " ", 1)
-        comment = _clean_description(desc_raw)
 
-        # Егер бұл адамға жасалған аударым (Kaspi/Halyk P2P) болса
-        is_transfer = any(marker in lowered for marker in TRANSFER_MARKERS)
-        recipient = ""
-        if is_transfer:
-            category = "аударымдар"
+        if direction == "in":
             recipient = _extract_recipient_from_transfer(desc_raw)
+            if not recipient or recipient == "Алушы":
+                continue
+            category = "аударымдар"
             comment = recipient
         else:
-            category = detect_category(comment)
-            if category == "басқа":
-                category = detect_category(line)
+            comment = _clean_description(desc_raw)
+            is_transfer = any(marker in lowered for marker in TRANSFER_MARKERS)
+            recipient = ""
+            if is_transfer:
+                category = "аударымдар"
+                recipient = _extract_recipient_from_transfer(desc_raw)
+                comment = recipient
+            else:
+                category = detect_category(comment)
+                if category == "басқа":
+                    category = detect_category(line)
 
-        # Қайталанудан қорғау хэші (бір күндегі 2 бірдей кофеге бөлек индекс береді)
-        base_sig = f"{date_iso[:10]}|{amount:.2f}|{comment.lower()}"
+        # Қайталанудан қорғау хэші (direction + күн + сома + атау)
+        base_sig = f"{direction}|{date_iso[:10]}|{amount:.2f}|{comment.lower()}"
         occurrence_counter[base_sig] += 1
         unique_sig = f"{bank_name}|{base_sig}|{occurrence_counter[base_sig]}"
         ext_hash = hashlib.sha256(unique_sig.encode("utf-8")).hexdigest()[:32]
@@ -258,6 +307,7 @@ def parse_bank_statement_pdf(pdf_bytes: bytes) -> StatementParseResult:
                 comment=comment,
                 external_hash=ext_hash,
                 recipient=recipient,
+                direction=direction,
             )
         )
 

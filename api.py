@@ -48,6 +48,7 @@ class ExpenseCreate(BaseModel):
     amount: float = Field(..., gt=0, le=100_000_000)
     comment: str = Field(default="", max_length=200)
     recipient: str = Field(default="", max_length=100)
+    direction: str = Field(default="out", pattern="^(out|in)$")
 
 
 class BudgetUpdate(BaseModel):
@@ -285,6 +286,7 @@ async def create_expense(
         comment=payload.comment,
         first_name=user.first_name,
         recipient=payload.recipient,
+        direction=payload.direction if cat_key == "аударымдар" else "out",
     )
     dashboard = await build_dashboard_payload(user)
     return {"expense": created, "dashboard": dashboard}
@@ -376,6 +378,7 @@ async def import_bank_pdf(
             "category": tx.category,
             "comment": tx.comment,
             "recipient": tx.recipient,
+            "direction": tx.direction,
             "external_hash": tx.external_hash,
         }
         for tx in parsed.transactions
@@ -389,6 +392,8 @@ async def import_bank_pdf(
         "imported_count": summary["imported_count"],
         "skipped_count": summary["skipped_count"],
         "imported_total": summary["imported_total"],
+        "imported_incoming_count": summary["imported_incoming_count"],
+        "imported_incoming_total": summary["imported_incoming_total"],
         "dashboard": dashboard,
     }
 

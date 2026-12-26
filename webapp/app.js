@@ -57,16 +57,22 @@ const I18N = {
     navStats: "Есеп",
     navTransfers: "Аударым",
     navAdvice: "Кеңес",
-    transfersTotalTitle: "Осы айда аударылды",
-    addTransferBtn: "＋ Аударым",
-    transfersPeopleTitle: "Кімге қанша жіберілді",
+    transfersOutTitle: "↗️ Жібердім",
+    transfersInTitle: "↙️ Маған келді",
+    addTransferOutBtn: "↗️ Жібердім",
+    addTransferInBtn: "↙️ Маған келді",
+    transfersPeopleTitle: "Адамдар бойынша",
     peopleCount: (n) => `${n} адам`,
     transfersHistoryTitle: "Аударымдар тарихы",
-    clearFilterBtn: "✕ Барлығы",
-    noTransfers: "Адамдарға аударымдар әзірге жоқ. Kaspi/Halyk PDF жүктеңіз немесе қолмен қосыңыз!",
+    filterAll: "Барлығы",
+    noTransfers: "Адамдармен аударымдар әзірге жоқ. Kaspi/Halyk PDF жүктеңіз немесе қолмен қосыңыз!",
     timesCount: (n) => `${n} рет`,
-    recipientLabel: "Кімге аудардыңыз?",
+    dirOutBtn: "↗️ Мен жібердім",
+    dirInBtn: "↙️ Маған жіберді",
+    recipientLabelOut: "Кімге аудардыңыз?",
+    recipientLabelIn: "Кім жіберді?",
     recipientPlaceholder: "Мысалы: Еркебулан Т.",
+    incomingAdded: "Келген аударым тіркелді! ↙️",
     invalidAmount: "Дұрыс сома енгізіңіз!",
     invalidBudget: "Дұрыс бюджет сомасын енгізіңіз!",
     expenseAdded: "Шығын сәтті қосылды! ✅",
@@ -136,16 +142,22 @@ const I18N = {
     navStats: "Стат.",
     navTransfers: "Переводы",
     navAdvice: "Советы",
-    transfersTotalTitle: "Переведено за месяц",
-    addTransferBtn: "＋ Перевод",
-    transfersPeopleTitle: "Кому сколько отправлено",
+    transfersOutTitle: "↗️ Отправил",
+    transfersInTitle: "↙️ Получил",
+    addTransferOutBtn: "↗️ Отправил",
+    addTransferInBtn: "↙️ Получил",
+    transfersPeopleTitle: "По людям",
     peopleCount: (n) => `${n} чел.`,
     transfersHistoryTitle: "История переводов",
-    clearFilterBtn: "✕ Все",
-    noTransfers: "Переводов людям пока нет. Загрузите PDF из Kaspi/Halyk или добавьте вручную!",
+    filterAll: "Все",
+    noTransfers: "Переводов с людьми пока нет. Загрузите PDF из Kaspi/Halyk или добавьте вручную!",
     timesCount: (n) => `${n} раз`,
-    recipientLabel: "Кому отправили?",
+    dirOutBtn: "↗️ Я отправил",
+    dirInBtn: "↙️ Мне отправили",
+    recipientLabelOut: "Кому отправили?",
+    recipientLabelIn: "Кто отправил?",
     recipientPlaceholder: "Например: Еркебулан Т.",
+    incomingAdded: "Входящий перевод записан! ↙️",
     invalidAmount: "Введите корректную сумму!",
     invalidBudget: "Введите корректную сумму бюджета!",
     expenseAdded: "Расход успешно добавлен! ✅",
@@ -181,6 +193,8 @@ let pendingDeleteId = null;
 let pendingDeleteTimer = null;
 let lastAnimatedRemaining = 0;
 let selectedRecipientFilter = null;
+let selectedTransferFilter = "all";
+let selectedTransferDirection = "out";
 
 function t() {
   return I18N[currentLang] || I18N.kk;
@@ -359,13 +373,17 @@ function applyStaticTexts() {
   document.getElementById("nav-transfers-label").textContent = tr.navTransfers;
   document.getElementById("nav-advice-label").textContent = tr.navAdvice;
 
-  document.getElementById("label-transfers-total-title").textContent = tr.transfersTotalTitle;
-  document.getElementById("open-transfer-modal-btn").textContent = tr.addTransferBtn;
+  document.getElementById("label-transfers-out-title").textContent = tr.transfersOutTitle;
+  document.getElementById("label-transfers-in-title").textContent = tr.transfersInTitle;
+  document.getElementById("open-transfer-out-btn").textContent = tr.addTransferOutBtn;
+  document.getElementById("open-transfer-in-btn").textContent = tr.addTransferInBtn;
   document.getElementById("label-transfers-people").textContent = tr.transfersPeopleTitle;
   document.getElementById("label-transfers-history").textContent = tr.transfersHistoryTitle;
-  document.getElementById("clear-recipient-filter-btn").textContent = tr.clearFilterBtn;
-  document.getElementById("label-recipient").textContent = tr.recipientLabel;
+  document.getElementById("tr-filter-all").textContent = tr.filterAll;
+  document.getElementById("transfer-dir-out-btn").textContent = tr.dirOutBtn;
+  document.getElementById("transfer-dir-in-btn").textContent = tr.dirInBtn;
   document.getElementById("expense-recipient-input").placeholder = tr.recipientPlaceholder;
+  updateTransferDirectionUI();
 
   document.getElementById("label-pdf-title").textContent = tr.pdfTitle;
   document.getElementById("label-pdf-desc").textContent = tr.pdfDesc;
@@ -695,9 +713,16 @@ function getInitials(name) {
 
 function renderTransfers() {
   const tr = t();
-  const data = dashboardData.transfers || { total_transferred: 0, by_recipient: [], history: [] };
+  const data = dashboardData.transfers || {
+    total_outgoing: 0,
+    total_incoming: 0,
+    net_balance: 0,
+    by_recipient: [],
+    history: [],
+  };
 
-  document.getElementById("transfers-total-value").textContent = formatTenge(data.total_transferred);
+  document.getElementById("transfers-outgoing-value").textContent = formatTenge(data.total_outgoing ?? data.total_transferred ?? 0);
+  document.getElementById("transfers-incoming-value").textContent = `+${formatTenge(data.total_incoming || 0)}`;
   document.getElementById("transfers-people-count").textContent = tr.peopleCount(data.by_recipient.length);
 
   const peopleEl = document.getElementById("transfers-people-list");
@@ -707,6 +732,11 @@ function renderTransfers() {
     peopleEl.innerHTML = data.by_recipient
       .map((person) => {
         const isSelected = selectedRecipientFilter === person.recipient;
+        const outAmt = person.outgoing ?? person.total ?? 0;
+        const inAmt = person.incoming ?? 0;
+        const net = person.net ?? (inAmt - outAmt);
+        const netStr = net > 0 ? `+${formatTenge(net)}` : net < 0 ? `-${formatTenge(Math.abs(net))}` : "0 ₸";
+        const netClass = net > 0 ? "text-emerald-500" : net < 0 ? "text-rose-500" : "text-hint";
         return `
         <button
           type="button"
@@ -722,10 +752,13 @@ function renderTransfers() {
             </div>
             <div class="min-w-0 flex-1">
               <div class="text-sm font-bold truncate">${escapeHtml(person.recipient)}</div>
-              <div class="text-xs text-hint truncate">${tr.timesCount(person.count)} • ${formatFullDate(person.last_date)}</div>
+              <div class="text-[11px] text-hint truncate tabular-nums">↗ ${formatTenge(outAmt)} • ↙ ${formatTenge(inAmt)}</div>
             </div>
           </div>
-          <div class="text-sm font-extrabold tabular-nums whitespace-nowrap shrink-0">${formatTenge(person.total)}</div>
+          <div class="text-right shrink-0">
+            <div class="text-sm font-extrabold tabular-nums whitespace-nowrap ${netClass}">${netStr}</div>
+            <div class="text-[10px] text-hint whitespace-nowrap">${tr.timesCount(person.count)}</div>
+          </div>
         </button>
       `;
       })
@@ -741,12 +774,29 @@ function renderTransfers() {
     });
   }
 
+  // Update direction filter buttons
+  [
+    ["all", "tr-filter-all"],
+    ["out", "tr-filter-out"],
+    ["in", "tr-filter-in"],
+  ].forEach(([mode, id]) => {
+    const btn = document.getElementById(id);
+    if (!btn) return;
+    btn.className =
+      selectedTransferFilter === mode
+        ? "px-2 py-1 rounded-lg btn-primary whitespace-nowrap"
+        : "px-2 py-1 rounded-lg text-hint whitespace-nowrap";
+  });
+
   const clearBtn = document.getElementById("clear-recipient-filter-btn");
   clearBtn.classList.toggle("hidden", !selectedRecipientFilter);
 
-  const filteredHistory = selectedRecipientFilter
-    ? data.history.filter((item) => item.recipient === selectedRecipientFilter)
-    : data.history;
+  const filteredHistory = data.history.filter((item) => {
+    if (selectedRecipientFilter && item.recipient !== selectedRecipientFilter) return false;
+    const dir = item.direction === "in" ? "in" : "out";
+    if (selectedTransferFilter !== "all" && dir !== selectedTransferFilter) return false;
+    return true;
+  });
 
   const historyEl = document.getElementById("transfers-history-list");
   if (!filteredHistory.length) {
@@ -757,17 +807,22 @@ function renderTransfers() {
   historyEl.innerHTML = filteredHistory
     .map((item) => {
       const isArmed = pendingDeleteId === item.id;
+      const isIncoming = item.direction === "in";
+      const iconBg = isIncoming ? "bg-emerald-500/15" : "bg-cyan-500/15";
+      const arrow = isIncoming ? "↙️" : "↗️";
+      const amountText = isIncoming ? `+${formatTenge(item.amount)}` : `-${formatTenge(item.amount)}`;
+      const amountClass = isIncoming ? "text-emerald-500" : "";
       return `
       <div class="flex items-center justify-between gap-2 py-2.5 border-b last:border-b-0" style="border-color: var(--border-color);">
         <div class="flex items-center gap-3 min-w-0 flex-1">
-          <div class="w-9 h-9 rounded-xl flex items-center justify-center text-base shrink-0 bg-cyan-500/15">💸</div>
+          <div class="w-9 h-9 rounded-xl flex items-center justify-center text-base shrink-0 ${iconBg}">${arrow}</div>
           <div class="min-w-0 flex-1">
             <div class="text-sm font-semibold truncate">${escapeHtml(item.recipient)}</div>
             <div class="text-xs text-hint truncate">${formatFullDate(item.created_at)}</div>
           </div>
         </div>
         <div class="flex items-center gap-2 shrink-0">
-          <span class="text-sm font-bold tabular-nums whitespace-nowrap">-${formatTenge(item.amount)}</span>
+          <span class="text-sm font-bold tabular-nums whitespace-nowrap ${amountClass}">${amountText}</span>
           <button
             type="button"
             class="delete-transfer-btn h-8 ${isArmed ? "px-2.5 bg-red-500 text-white" : "w-8 text-red-500 bg-red-500/10"} rounded-xl flex items-center justify-center text-xs font-bold active:scale-90 transition-all shrink-0"
@@ -849,6 +904,25 @@ function toggleRecipientField() {
   if (wrapper) {
     wrapper.classList.toggle("hidden", selectedCategory !== "аударымдар");
   }
+  updateTransferDirectionUI();
+}
+
+function updateTransferDirectionUI() {
+  const tr = t();
+  const outBtn = document.getElementById("transfer-dir-out-btn");
+  const inBtn = document.getElementById("transfer-dir-in-btn");
+  const label = document.getElementById("label-recipient");
+  if (!outBtn || !inBtn || !label) return;
+
+  if (selectedTransferDirection === "in") {
+    outBtn.className = "py-2 rounded-lg text-xs font-bold text-hint whitespace-nowrap truncate";
+    inBtn.className = "py-2 rounded-lg text-xs font-bold bg-emerald-500 text-white whitespace-nowrap truncate";
+    label.textContent = tr.recipientLabelIn;
+  } else {
+    outBtn.className = "py-2 rounded-lg text-xs font-bold btn-primary whitespace-nowrap truncate";
+    inBtn.className = "py-2 rounded-lg text-xs font-bold text-hint whitespace-nowrap truncate";
+    label.textContent = tr.recipientLabelOut;
+  }
 }
 
 // ==================== ОҚИҒАЛАР ЖӘНЕ ӘРЕКЕТТЕР ====================
@@ -881,12 +955,13 @@ function switchTab(tabName) {
   }
 }
 
-function openAddModal(presetCategory = null) {
+function openAddModal(presetCategory = null, presetDirection = "out") {
   haptic("light");
   if (presetCategory) {
     selectedCategory = presetCategory;
     if (dashboardData) renderModalCategories();
   }
+  selectedTransferDirection = presetDirection === "in" ? "in" : "out";
   toggleRecipientField();
   document.getElementById("add-expense-modal").classList.remove("hidden");
   document.body.style.overflow = "hidden";
@@ -919,6 +994,7 @@ async function handleAddExpense(event) {
   }
 
   const recipient = selectedCategory === "аударымдар" ? recipientInput.value.trim() : "";
+  const direction = selectedCategory === "аударымдар" ? selectedTransferDirection : "out";
 
   submitBtn.disabled = true;
   submitBtn.textContent = tr.savingBtn;
@@ -931,13 +1007,14 @@ async function handleAddExpense(event) {
         amount,
         comment: commentInput.value.trim() || recipient,
         recipient,
+        direction,
       }),
     });
     dashboardData = res.dashboard;
     renderAll();
     closeAddModal();
     haptic("success");
-    showToast(tr.expenseAdded);
+    showToast(direction === "in" ? tr.incomingAdded : tr.expenseAdded);
   } catch (err) {
     haptic("error");
     showToast(err.message);
@@ -1086,7 +1163,29 @@ function initApp() {
 
   // Модалды терезе
   document.getElementById("open-add-modal-btn").addEventListener("click", () => openAddModal());
-  document.getElementById("open-transfer-modal-btn").addEventListener("click", () => openAddModal("аударымдар"));
+  document.getElementById("open-transfer-out-btn").addEventListener("click", () => openAddModal("аударымдар", "out"));
+  document.getElementById("open-transfer-in-btn").addEventListener("click", () => openAddModal("аударымдар", "in"));
+  document.getElementById("transfer-dir-out-btn").addEventListener("click", () => {
+    selectedTransferDirection = "out";
+    haptic("light");
+    updateTransferDirectionUI();
+  });
+  document.getElementById("transfer-dir-in-btn").addEventListener("click", () => {
+    selectedTransferDirection = "in";
+    haptic("light");
+    updateTransferDirectionUI();
+  });
+  [
+    ["all", "tr-filter-all"],
+    ["out", "tr-filter-out"],
+    ["in", "tr-filter-in"],
+  ].forEach(([mode, id]) => {
+    document.getElementById(id).addEventListener("click", () => {
+      selectedTransferFilter = mode;
+      haptic("light");
+      renderTransfers();
+    });
+  });
   document.getElementById("clear-recipient-filter-btn").addEventListener("click", () => {
     selectedRecipientFilter = null;
     haptic("light");

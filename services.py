@@ -354,13 +354,21 @@ CATEGORY_KEYWORDS: dict[str, tuple[str, ...]] = {
         "аударым",
         "аударымдар",
         "аудардым",
+        "аударды",
         "перевод",
         "переводы",
         "перевел",
         "перевёл",
+        "перевела",
         "скинул",
+        "скинула",
         "отправил",
+        "отправила",
         "жібердім",
+        "жіберді",
+        "пришло",
+        "түсті",
+        "маған",
         "қарыз",
         "долг",
     ),
@@ -645,18 +653,39 @@ def detect_category(text: str) -> str:
     return "басқа"
 
 
+INCOMING_TRANSFER_RE = re.compile(
+    r"(?:^|\s)(?:маған\s+(?:аударды|жіберді|түсті)|түсті(?:\s+от)?|мне\s+(?:перев[её]л[аи]?|скинул[аи]?|отправил[аи]?)|пришло\s+от|перевод\s+от|от\s+)(?=\s|$)",
+    re.IGNORECASE,
+)
+
 TRANSFER_PREFIX_RE = re.compile(
-    r"^(?:аударым(?:дар)?|аудардым|жібердім|перевод(?:ы)?|перев[её]л|скинул|отправил)\s+",
+    r"^(?:маған\s+(?:аударды|жіберді|түсті)|мне\s+(?:перев[её]л[аи]?|скинул[аи]?|отправил[аи]?)|пришло\s+от|перевод\s+от|аударым(?:дар)?|аудардым?|жібердім?|түсті|перевод(?:ы)?|перев[её]л[аи]?|скинул[аи]?|отправил[аи]?|от)\s+",
     re.IGNORECASE,
 )
 
 
-def extract_transfer_recipient(category: str, desc: str) -> str:
-    """Егер санат 'аударымдар' болса, мәтіннен алушының атын бөліп алады."""
+def extract_transfer_info(category: str, desc: str) -> tuple[str, str]:
+    """
+    'аударымдар' санаты үшін (recipient, direction) қайтарады:
+      - 'Перевод Еркебулан Т' -> ('Еркебулан Т', 'out')
+      - 'Мне перевел Еркебулан Т' / 'Маған жіберді Еркебулан Т' -> ('Еркебулан Т', 'in')
+    """
     if category != "аударымдар":
-        return ""
-    cleaned = TRANSFER_PREFIX_RE.sub("", desc.strip()).strip(" -–—:,.!?")
-    return cleaned[:80]
+        return "", "out"
+    direction = "in" if INCOMING_TRANSFER_RE.search(desc.strip()) else "out"
+    cleaned = desc.strip()
+    for _ in range(3):
+        updated = TRANSFER_PREFIX_RE.sub("", cleaned).strip(" -–—:,.!?")
+        if updated == cleaned:
+            break
+        cleaned = updated
+    return cleaned[:80], direction
+
+
+def extract_transfer_recipient(category: str, desc: str) -> str:
+    """Егер санат 'аударымдар' болса, мәтіннен алушының/жіберушінің атын бөліп алады."""
+    recipient, _ = extract_transfer_info(category, desc)
+    return recipient
 
 
 def parse_quick_expense(text: str) -> tuple[str, float, str] | None:

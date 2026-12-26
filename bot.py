@@ -38,7 +38,7 @@ from dotenv import load_dotenv
 from database import db
 from services import (
     calculate_budget_metrics,
-    extract_transfer_recipient,
+    extract_transfer_info,
     format_tenge,
     generate_personalized_advice,
     get_categories_list,
@@ -836,34 +836,48 @@ async def format_transfers_text(user_id: int, lang: str = "kk") -> str:
             return (
                 "💸 <b>В этом месяце переводов людям пока нет.</b>\n\n"
                 "Напишите в чат, например:\n"
-                "<code>Перевод Еркебулан Т 110</code>\n"
+                "• <code>Перевод Еркебулан Т 110</code> (я отправил)\n"
+                "• <code>Мне перевел Еркебулан Т 500</code> (мне отправили)\n"
                 "или загрузите PDF-выписку Kaspi / Halyk."
             )
         return (
-            "💸 <b>Осы айда адамдарға аударымдар әзірге жоқ.</b>\n\n"
+            "💸 <b>Осы айда адамдармен аударымдар әзірге жоқ.</b>\n\n"
             "Чатқа жазыңыз, мысалы:\n"
-            "<code>Аударым Еркебулан Т 110</code>\n"
+            "• <code>Аударым Еркебулан Т 110</code> (мен жібердім)\n"
+            "• <code>Маған жіберді Еркебулан Т 500</code> (маған түсті)\n"
             "немесе Kaspi / Halyk PDF-үзіндісін жіберіңіз."
         )
 
+    net = data["net_balance"]
+    net_sign = "+" if net > 0 else ""
     lines = [
-        f"💸 <b>{'Переводы людям за месяц' if is_ru else 'Осы айдағы аударымдар'}</b>\n"
-        f"{'Всего отправлено' if is_ru else 'Жалпы жіберілді'}: <b>{format_tenge(data['total_transferred'])}</b>\n"
+        f"💸 <b>{'Переводы людям за месяц' if is_ru else 'Осы айдағы аударымдар'}</b>\n",
+        f"↗️ {'Я отправил' if is_ru else 'Мен жібердім'}: <b>{format_tenge(data['total_outgoing'])}</b>",
+        f"↙️ {'Мне отправили' if is_ru else 'Маған келді'}: <b>{format_tenge(data['total_incoming'])}</b>",
+        f"⚖️ {'Итого баланс' if is_ru else 'Жалпы теңгерім'}: <b>{net_sign}{format_tenge(net)}</b>\n",
     ]
-    lines.append("<b>" + ("Кому отправлено:" if is_ru else "Кімге қанша жіберілді:") + "</b>")
+    lines.append("<b>" + ("По людям:" if is_ru else "Адамдар бойынша:") + "</b>")
     for person in data["by_recipient"][:10]:
-        cnt_lbl = f"{person['count']}x"
+        p_net = person["net"]
+        p_sign = "+" if p_net > 0 else ""
         lines.append(
-            f"• <b>{escape(person['recipient'])}</b>: {format_tenge(person['total'])} <i>({cnt_lbl})</i>"
+            f"• <b>{escape(person['recipient'])}</b>: "
+            f"↗ {format_tenge(person['outgoing'])} | ↙ {format_tenge(person['incoming'])} "
+            f"<i>({p_sign}{format_tenge(p_net)})</i>"
         )
 
     lines.append("\n<b>" + ("Последние переводы:" if is_ru else "Соңғы аударымдар:") + "</b>")
     for item in data["history"][:8]:
         d = item["created_at"][:10].split("-")
         date_fmt = f"{d[2]}.{d[1]}.{d[0]}" if len(d) == 3 else item["created_at"][:10]
-        lines.append(
-            f"• {escape(item['recipient'])} — <b>{format_tenge(item['amount'])}</b> <i>({date_fmt})</i>"
-        )
+        if item["direction"] == "in":
+            lines.append(
+                f"• ↙️ {escape(item['recipient'])} — <b>+{format_tenge(item['amount'])}</b> <i>({date_fmt})</i>"
+            )
+        else:
+            lines.append(
+                f"• ↗️ {escape(item['recipient'])} — <b>-{format_tenge(item['amount'])}</b> <i>({date_fmt})</i>"
+            )
     return "\n".join(lines)
 
 
@@ -1035,6 +1049,7 @@ async def handle_pdf_document(message: Message, bot: Bot) -> None:
             "category": tx.category,
             "comment": tx.comment,
             "recipient": tx.recipient,
+            "direction": tx.direction,
             "external_hash": tx.external_hash,
         }
         for tx in parsed.transactions
@@ -1044,9 +1059,14 @@ async def handle_pdf_document(message: Message, bot: Bot) -> None:
 
     lines = [
         f"📄 <b>{escape(parsed.bank_name)} — {'Импорт завершён!' if is_ru else 'Импорт аяқталды!'}</b>\n",
-        f"✅ {'Добавлено операций' if is_ru else 'Қосылған шығындар'}: <b>{summary['imported_count']}</b>",
-        f"💸 {'На сумму' if is_ru else 'Жалпы сома'}: <b>{format_tenge(summary['imported_total'])}</b>",
+        f"✅ {'Добавлено операций' if is_ru else 'Қосылған операциялар'}: <b>{summary['imported_count']}</b>",
+        f"💸 {'Расходы' if is_ru else 'Шығындар'}: <b>{format_tenge(summary['imported_total'])}</b>",
     ]
+    if summary["imported_incoming_count"] > 0:
+        lines.append(
+            f"↙️ {'Входящие переводы' if is_ru else 'Келген аударымдар'}: "
+            f"<b>{summary['imported_incoming_count']}</b> (+<b>{format_tenge(summary['imported_incoming_total'])}</b>)"
+        )
     if summary["skipped_count"] > 0:
         lines.append(
             f"⏭ {'Пропущено дубликатов' if is_ru else 'Қайталанғандар өткізілді'}: <b>{summary['skipped_count']}</b>"
@@ -1102,7 +1122,7 @@ async def handle_quick_expense_text(message: Message) -> None:
         return
 
     cat_key, amount, comment = parsed
-    recipient = extract_transfer_recipient(cat_key, comment)
+    recipient, direction = extract_transfer_info(cat_key, comment)
     created = await db.add_expense(
         message.from_user.id,
         cat_key,
@@ -1110,8 +1130,26 @@ async def handle_quick_expense_text(message: Message) -> None:
         recipient or comment,
         message.from_user.first_name or "",
         recipient=recipient,
+        direction=direction,
     )
-    reply_text = await format_expense_saved_text(message.from_user.id, cat_key, amount, comment, lang)
+    if direction == "in":
+        sender_label = escape(recipient or comment)
+        if lang == "ru":
+            reply_text = (
+                "↙️ <b>Входящий перевод записан!</b>\n"
+                f"👤 От кого: <b>{sender_label}</b>\n"
+                f"💰 Сумма: <b>+{format_tenge(amount)}</b>\n\n"
+                "ℹ️ Входящий перевод не уменьшает ваш месячный бюджет и дневной лимит."
+            )
+        else:
+            reply_text = (
+                "↙️ <b>Аударым түсті!</b>\n"
+                f"👤 Кімнен: <b>{sender_label}</b>\n"
+                f"💰 Сома: <b>+{format_tenge(amount)}</b>\n\n"
+                "ℹ️ Келген аударым айлық бюджет пен күнделікті лимитті азайтпайды."
+            )
+    else:
+        reply_text = await format_expense_saved_text(message.from_user.id, cat_key, amount, comment, lang)
 
     del_lbl = "↩️ Удалить" if lang == "ru" else "↩️ Өшіру"
     app_lbl = "📱 Приложение" if lang == "ru" else "📱 Қосымша"
