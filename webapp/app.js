@@ -1,9 +1,14 @@
 /**
  * Қаржы Көмекші — Telegram Mini App (Қазақша / Русский)
- * Адаптивті дизайн, Telegram тақырыбы, тіл ауыстыру және Chart.js.
+ * Open UI fintech patterns (Revolut / Wise / Cash App):
+ * - Smooth animated numeric counters (tabular-nums)
+ * - Dynamic scaling amount input + wiggle validation
+ * - Non-blocking 2-tap inline delete confirmation
+ * - Reduced-motion accessible transitions
  */
 
 const tg = window.Telegram?.WebApp || null;
+const prefersReducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches || false;
 
 const I18N = {
   kk: {
@@ -54,7 +59,7 @@ const I18N = {
     invalidBudget: "Дұрыс бюджет сомасын енгізіңіз!",
     expenseAdded: "Шығын сәтті қосылды! ✅",
     expenseDeleted: "Шығын өшірілді 🗑",
-    confirmDelete: "Бұл шығынды өшіргіңіз келе ме?",
+    tapAgainToDelete: "Өшіру үшін тағы басыңыз",
     budgetSaved: (val) => `Бюджет сақталды: ${val} 🎯`,
     langSwitched: "Тіл ауыстырылды: Қазақша 🇰🇿",
     serverError: "Сервермен байланыс кезінде қате шықты.",
@@ -112,7 +117,7 @@ const I18N = {
     invalidBudget: "Введите корректную сумму бюджета!",
     expenseAdded: "Расход успешно добавлен! ✅",
     expenseDeleted: "Расход удалён 🗑",
-    confirmDelete: "Удалить эту запись?",
+    tapAgainToDelete: "Нажмите ещё раз для удаления",
     budgetSaved: (val) => `Бюджет сохранён: ${val} 🎯`,
     langSwitched: "Язык изменён: Русский 🇷🇺",
     serverError: "Ошибка соединения с сервером.",
@@ -130,6 +135,9 @@ let selectedCategory = "тамақтану";
 let chartType = "doughnut";
 let chartInstance = null;
 let currentTab = "home";
+let pendingDeleteId = null;
+let pendingDeleteTimer = null;
+let lastAnimatedRemaining = 0;
 
 function t() {
   return I18N[currentLang] || I18N.kk;
@@ -185,6 +193,48 @@ function haptic(type = "light") {
 function formatTenge(amount) {
   const num = Math.round(Number(amount) || 0);
   return `${num.toString().replace(/\B(?=(\d{3})+(?!\d))/g, " ")} ₸`;
+}
+
+/** Revolut-style smooth counter animation */
+function animateValue(el, fromVal, toVal, duration = 360) {
+  if (prefersReducedMotion || fromVal === toVal) {
+    el.textContent = formatTenge(toVal);
+    return;
+  }
+  const startTime = performance.now();
+  function frame(now) {
+    const progress = Math.min(1, (now - startTime) / duration);
+    const eased = 1 - Math.pow(1 - progress, 3);
+    const current = fromVal + (toVal - fromVal) * eased;
+    el.textContent = formatTenge(current);
+    if (progress < 1) {
+      requestAnimationFrame(frame);
+    } else {
+      el.textContent = formatTenge(toVal);
+    }
+  }
+  requestAnimationFrame(frame);
+}
+
+/** Wise-style dynamic amount font scaling so digits never clip */
+function updateAmountInputScale(inputEl) {
+  const len = (inputEl.value || "").length;
+  if (len <= 5) {
+    inputEl.style.fontSize = "32px";
+  } else if (len <= 7) {
+    inputEl.style.fontSize = "26px";
+  } else {
+    inputEl.style.fontSize = "21px";
+  }
+}
+
+/** Wise-style horizontal wiggle on invalid input */
+function triggerWiggle(el) {
+  el.classList.remove("wiggle-error");
+  void el.offsetWidth;
+  el.classList.add("wiggle-error");
+  haptic("error");
+  setTimeout(() => el.classList.remove("wiggle-error"), 450);
 }
 
 function formatDateTime(isoString) {
@@ -351,7 +401,13 @@ function renderHome() {
   const tr = t();
 
   const remEl = document.getElementById("remaining-budget-value");
-  remEl.textContent = m.monthly_budget > 0 ? formatTenge(m.remaining_budget) : tr.noBudget;
+  if (m.monthly_budget > 0) {
+    animateValue(remEl, lastAnimatedRemaining, m.remaining_budget);
+    lastAnimatedRemaining = m.remaining_budget;
+  } else {
+    remEl.textContent = tr.noBudget;
+    lastAnimatedRemaining = 0;
+  }
 
   document.getElementById("month-spent-value").textContent = formatTenge(m.month_spent);
   document.getElementById("month-budget-value").textContent = formatTenge(m.monthly_budget);
@@ -413,7 +469,7 @@ function renderHome() {
             }</div>
           </div>
         </div>
-        <div class="text-sm font-bold whitespace-nowrap shrink-0">-${formatTenge(item.amount)}</div>
+        <div class="text-sm font-bold tabular-nums whitespace-nowrap shrink-0">-${formatTenge(item.amount)}</div>
       </div>
     `
     )
@@ -454,19 +510,19 @@ function renderStats() {
             <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background-color: ${cat.color};"></span>
             <span class="font-semibold truncate">${cat.icon} ${escapeHtml(cat.name)}</span>
           </div>
-          <div class="font-bold whitespace-nowrap shrink-0">
+          <div class="font-bold tabular-nums whitespace-nowrap shrink-0">
             ${formatTenge(cat.total)} <span class="text-hint font-normal">(${cat.percent}%)</span>
           </div>
         </div>
         <div class="w-full h-1.5 rounded-full overflow-hidden" style="background-color: var(--bg-color);">
-          <div class="h-full rounded-full" style="width: ${Math.min(100, cat.percent)}%; background-color: ${cat.color};"></div>
+          <div class="h-full rounded-full transition-all duration-500" style="width: ${Math.min(100, cat.percent)}%; background-color: ${cat.color};"></div>
         </div>
       </div>
     `
     )
     .join("");
 
-  // Соңғы операциялар тізімі
+  // Соңғы операциялар тізімі (2-tap inline delete without browser confirm popup)
   const recentEl = document.getElementById("recent-expenses-list");
   if (!recent.length) {
     recentEl.innerHTML = `<p class="text-xs text-hint text-center py-5">${tr.emptyOps}</p>`;
@@ -474,8 +530,9 @@ function renderStats() {
   }
 
   recentEl.innerHTML = recent
-    .map(
-      (item) => `
+    .map((item) => {
+      const isArmed = pendingDeleteId === item.id;
+      return `
       <div class="flex items-center justify-between gap-2 py-2.5 border-b last:border-b-0" style="border-color: var(--border-color);">
         <div class="flex items-center gap-3 min-w-0 flex-1">
           <div class="w-10 h-10 rounded-xl flex items-center justify-center text-lg shrink-0" style="background-color: ${item.category_color}22;">
@@ -489,17 +546,17 @@ function renderStats() {
           </div>
         </div>
         <div class="flex items-center gap-2 shrink-0">
-          <span class="text-sm font-bold whitespace-nowrap">-${formatTenge(item.amount)}</span>
+          <span class="text-sm font-bold tabular-nums whitespace-nowrap">-${formatTenge(item.amount)}</span>
           <button
             type="button"
-            class="delete-expense-btn w-8 h-8 rounded-xl flex items-center justify-center text-xs text-red-500 bg-red-500/10 active:scale-90 transition-transform shrink-0"
+            class="delete-expense-btn h-8 ${isArmed ? "px-2.5 bg-red-500 text-white" : "w-8 text-red-500 bg-red-500/10"} rounded-xl flex items-center justify-center text-xs font-bold active:scale-90 transition-all shrink-0"
             data-id="${item.id}"
             title="${tr.deleteTitle}"
-          >🗑</button>
+          >${isArmed ? "✓" : "🗑"}</button>
         </div>
       </div>
-    `
-    )
+    `;
+    })
     .join("");
 
   recentEl.querySelectorAll(".delete-expense-btn").forEach((btn) => {
@@ -539,6 +596,7 @@ function renderChart() {
     options: {
       responsive: true,
       maintainAspectRatio: false,
+      animation: { duration: prefersReducedMotion ? 0 : 420 },
       plugins: {
         legend: { display: false },
         tooltip: {
@@ -626,10 +684,18 @@ function renderModalCategories() {
 
 function switchTab(tabName) {
   currentTab = tabName;
+  pendingDeleteId = null;
   haptic("light");
 
   ["home", "stats", "advice"].forEach((tab) => {
-    document.getElementById(`tab-${tab}`).classList.toggle("hidden", tab !== tabName);
+    const el = document.getElementById(`tab-${tab}`);
+    const isActive = tab === tabName;
+    el.classList.toggle("hidden", !isActive);
+    if (isActive) {
+      el.classList.remove("tab-enter");
+      void el.offsetWidth;
+      el.classList.add("tab-enter");
+    }
   });
 
   document.querySelectorAll(".nav-item").forEach((btn) => {
@@ -637,7 +703,7 @@ function switchTab(tabName) {
   });
 
   document.getElementById("header-title").textContent = t().tabTitles[tabName] || t().appTitle;
-  window.scrollTo({ top: 0, behavior: "smooth" });
+  window.scrollTo({ top: 0, behavior: prefersReducedMotion ? "auto" : "smooth" });
 
   if (tabName === "stats" && dashboardData?.category_stats?.length) {
     setTimeout(renderChart, 40);
@@ -650,6 +716,7 @@ function openAddModal() {
   document.body.style.overflow = "hidden";
   const amountInput = document.getElementById("expense-amount-input");
   amountInput.value = "";
+  updateAmountInputScale(amountInput);
   document.getElementById("expense-comment-input").value = "";
   setTimeout(() => amountInput.focus(), 120);
 }
@@ -668,6 +735,7 @@ async function handleAddExpense(event) {
 
   const amount = parseFloat(amountInput.value);
   if (!amount || amount <= 0) {
+    triggerWiggle(amountInput);
     showToast(tr.invalidAmount);
     return;
   }
@@ -700,8 +768,23 @@ async function handleAddExpense(event) {
 
 async function handleDeleteExpense(expenseId) {
   const tr = t();
-  const confirmed = window.confirm(tr.confirmDelete);
-  if (!confirmed) return;
+
+  // 2-tap inline confirmation (Cash App / Open UI non-blocking pattern)
+  if (pendingDeleteId !== expenseId) {
+    pendingDeleteId = expenseId;
+    haptic("light");
+    renderStats();
+    showToast(tr.tapAgainToDelete);
+    clearTimeout(pendingDeleteTimer);
+    pendingDeleteTimer = setTimeout(() => {
+      pendingDeleteId = null;
+      if (dashboardData) renderStats();
+    }, 3000);
+    return;
+  }
+
+  clearTimeout(pendingDeleteTimer);
+  pendingDeleteId = null;
 
   try {
     const res = await apiRequest(`/api/expenses/${expenseId}`, {
@@ -723,6 +806,7 @@ async function handleSaveBudget(amountOverride = null) {
   const tr = t();
 
   if (!amount || amount <= 0) {
+    triggerWiggle(input);
     showToast(tr.invalidBudget);
     return;
   }
@@ -775,9 +859,13 @@ function initApp() {
   });
   document.getElementById("add-expense-form").addEventListener("submit", handleAddExpense);
 
+  const amountInput = document.getElementById("expense-amount-input");
+  amountInput.addEventListener("input", () => updateAmountInputScale(amountInput));
+
   document.querySelectorAll(".quick-amt-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
-      document.getElementById("expense-amount-input").value = btn.dataset.amount;
+      amountInput.value = btn.dataset.amount;
+      updateAmountInputScale(amountInput);
       haptic("light");
     });
   });

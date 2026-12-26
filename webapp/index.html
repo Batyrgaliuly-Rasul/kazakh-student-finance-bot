@@ -22,7 +22,8 @@
       --button-text: var(--tg-theme-button-text-color, #ffffff);
       --accent-color: var(--tg-theme-accent-text-color, #2563eb);
       --danger-color: var(--tg-theme-destructive-text-color, #ef4444);
-      --border-color: rgba(148, 163, 184, 0.22);
+      --border-color: rgba(148, 163, 184, 0.20);
+      --spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
     }
 
     *, *::before, *::after {
@@ -44,7 +45,11 @@
 
     body {
       min-height: 100dvh;
-      padding-bottom: calc(86px + env(safe-area-inset-bottom, 0px));
+      padding-bottom: calc(90px + env(safe-area-inset-bottom, 0px));
+    }
+
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
     }
 
     .app-shell {
@@ -54,26 +59,58 @@
     }
 
     .sticky-header {
-      background-color: var(--bg-color);
+      background-color: color-mix(in srgb, var(--bg-color) 88%, transparent);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
       border-bottom: 1px solid var(--border-color);
     }
 
     .card {
       background-color: var(--secondary-bg);
       border: 1px solid var(--border-color);
-      border-radius: 20px;
+      border-radius: 22px;
+      transition: transform 0.22s var(--spring-ease), box-shadow 0.22s var(--spring-ease);
     }
 
+    /* Revolut-inspired tactile hero card with subtle diagonal sheen */
     .hero-card {
-      background: linear-gradient(135deg, var(--button-color) 0%, #1d4ed8 100%);
+      position: relative;
+      overflow: hidden;
+      background: linear-gradient(135deg, var(--button-color) 0%, #1d4ed8 55%, #0f172a 100%);
       color: #ffffff;
-      border-radius: 22px;
-      box-shadow: 0 10px 26px -10px rgba(37, 99, 235, 0.45);
+      border-radius: 24px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      box-shadow: 0 14px 32px -12px rgba(37, 99, 235, 0.5);
+    }
+
+    .hero-card::after {
+      content: "";
+      position: absolute;
+      inset: -40%;
+      background: linear-gradient(
+        115deg,
+        transparent 38%,
+        rgba(255, 255, 255, 0.14) 50%,
+        transparent 62%
+      );
+      transform: translateX(-60%);
+      animation: cardSheen 6.5s var(--spring-ease) infinite;
+      pointer-events: none;
+    }
+
+    @keyframes cardSheen {
+      0%, 65% { transform: translateX(-65%); }
+      100% { transform: translateX(65%); }
     }
 
     .btn-primary {
       background-color: var(--button-color);
       color: var(--button-text);
+      transition: transform 0.16s var(--spring-ease), opacity 0.15s ease, box-shadow 0.2s ease;
+    }
+
+    .btn-primary:active {
+      transform: scale(0.97);
     }
 
     .text-hint {
@@ -88,6 +125,11 @@
       background-color: var(--bg-color);
       border: 1px solid var(--border-color);
       color: var(--text-color);
+      transition: transform 0.14s var(--spring-ease), border-color 0.15s ease;
+    }
+
+    .chip:active {
+      transform: scale(0.95);
     }
 
     .lang-switch {
@@ -107,7 +149,7 @@
       padding: 5px 9px;
       border-radius: 9px;
       color: var(--hint-color);
-      transition: background-color 0.15s ease, color 0.15s ease;
+      transition: background-color 0.18s var(--spring-ease), color 0.18s ease, transform 0.12s ease;
       white-space: nowrap;
     }
 
@@ -116,15 +158,22 @@
       color: var(--button-text);
     }
 
+    /* Floating glass bottom navigation */
     .nav-bar {
-      background-color: var(--secondary-bg);
+      background-color: color-mix(in srgb, var(--secondary-bg) 90%, transparent);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
       border-top: 1px solid var(--border-color);
-      padding-bottom: max(8px, env(safe-area-inset-bottom, 8px));
+      padding-bottom: max(10px, env(safe-area-inset-bottom, 10px));
     }
 
     .nav-item {
       position: relative;
-      transition: color 0.15s ease, transform 0.12s ease;
+      transition: color 0.18s ease, transform 0.16s var(--spring-ease);
+    }
+
+    .nav-item:active {
+      transform: scale(0.92);
     }
 
     .nav-item.active {
@@ -149,11 +198,12 @@
       background-color: var(--bg-color);
       border: 2px solid transparent;
       height: 76px;
-      transition: transform 0.12s ease, border-color 0.15s ease, background-color 0.15s ease;
+      transition: transform 0.16s var(--spring-ease), border-color 0.16s ease, box-shadow 0.16s ease;
     }
 
     .cat-tile.selected {
       border-color: var(--button-color);
+      box-shadow: 0 0 0 3px color-mix(in srgb, var(--button-color) 16%, transparent);
       transform: scale(0.98);
     }
 
@@ -161,27 +211,70 @@
       background-color: var(--bg-color);
       border: 1.5px solid var(--border-color);
       color: var(--text-color);
-      transition: border-color 0.15s ease;
+      transition: border-color 0.16s ease, box-shadow 0.16s ease;
     }
 
     .input-field:focus {
       outline: none;
       border-color: var(--button-color);
+      box-shadow: 0 0 0 3px color-mix(in srgb, var(--button-color) 14%, transparent);
+    }
+
+    /* Wise-inspired dynamic scaling amount input + wiggle error */
+    .amount-hero-input {
+      background-color: var(--bg-color);
+      border: 1.5px solid var(--border-color);
+      color: var(--text-color);
+      text-align: center;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      transition: font-size 0.15s var(--spring-ease), border-color 0.16s ease, box-shadow 0.16s ease;
+    }
+
+    .amount-hero-input:focus {
+      outline: none;
+      border-color: var(--button-color);
+      box-shadow: 0 0 0 3px color-mix(in srgb, var(--button-color) 16%, transparent);
+    }
+
+    @keyframes wiggle {
+      0%, 100% { transform: translateX(0); }
+      20% { transform: translateX(-6px); }
+      40% { transform: translateX(6px); }
+      60% { transform: translateX(-4px); }
+      80% { transform: translateX(4px); }
+    }
+
+    .wiggle-error {
+      animation: wiggle 0.34s ease-in-out;
+      border-color: var(--danger-color) !important;
+      box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.18) !important;
+    }
+
+    /* Staggered tab reveal */
+    .tab-enter {
+      animation: tabFadeIn 0.24s var(--spring-ease);
+    }
+
+    @keyframes tabFadeIn {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
     }
 
     .modal-backdrop {
-      background-color: rgba(15, 23, 42, 0.52);
-      backdrop-filter: blur(4px);
+      background-color: rgba(15, 23, 42, 0.54);
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
     }
 
     .bottom-sheet {
       background-color: var(--secondary-bg);
-      border-top-left-radius: 24px;
-      border-top-right-radius: 24px;
+      border-top-left-radius: 26px;
+      border-top-right-radius: 26px;
       max-height: 88dvh;
       overflow-y: auto;
       -webkit-overflow-scrolling: touch;
-      animation: slideUp 0.2s ease-out;
+      animation: slideUp 0.26s var(--spring-ease);
     }
 
     @keyframes slideUp {
@@ -189,16 +282,16 @@
       to { transform: translateY(0); }
     }
 
-    .toast {
-      animation: fadeInUp 0.2s ease-out;
+    /* Cash App / Dynamic Island-inspired pill toast */
+    .toast-pill {
+      animation: pillPop 0.26s var(--spring-ease);
     }
 
-    @keyframes fadeInUp {
-      from { opacity: 0; transform: translate(-50%, 10px); }
-      to { opacity: 1; transform: translate(-50%, 0); }
+    @keyframes pillPop {
+      from { opacity: 0; transform: translate(-50%, 12px) scale(0.92); }
+      to { opacity: 1; transform: translate(-50%, 0) scale(1); }
     }
 
-    /* Убираем стрелки у number input */
     input[type="number"]::-webkit-outer-spin-button,
     input[type="number"]::-webkit-inner-spin-button {
       -webkit-appearance: none;
@@ -206,6 +299,18 @@
     }
     input[type="number"] {
       -moz-appearance: textfield;
+    }
+
+    /* Accessibility: Open UI reduced motion */
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+      }
+      .hero-card::after {
+        display: none;
+      }
     }
   </style>
 </head>
@@ -215,7 +320,7 @@
   <header class="sticky top-0 z-30 sticky-header">
     <div class="app-shell px-4 py-3 flex items-center justify-between gap-3">
       <div class="min-w-0 flex-1">
-        <div class="flex items-center gap-2 min-w-0">
+        <div class="flex items-center gap-1.5 min-w-0">
           <p id="greeting-text" class="text-xs text-hint font-medium truncate">Сәлем!</p>
           <span class="text-hint text-xs">•</span>
           <span id="month-badge" class="text-xs text-hint font-medium whitespace-nowrap"></span>
@@ -231,7 +336,7 @@
     </div>
   </header>
 
-  <div class="app-shell px-4 pt-3">
+  <div class="app-shell px-4 pt-3.5">
     <!-- Қате хабарламасы -->
     <div id="error-banner" class="hidden mb-3 p-3.5 rounded-2xl bg-red-500/15 border border-red-500/30 text-xs font-medium text-red-500 leading-relaxed"></div>
 
@@ -245,26 +350,26 @@
     <main id="app-content" class="hidden space-y-3.5">
 
       <!-- ==================== 1. БАСТЫ БЕТ (ДАШБОРД) ==================== -->
-      <section id="tab-home" class="space-y-3.5">
+      <section id="tab-home" class="space-y-3.5 tab-enter">
 
         <!-- Айлық қалдық Hero-картасы -->
         <div class="hero-card p-5">
-          <div class="flex items-center justify-between gap-2">
-            <span id="label-monthly-remaining" class="text-xs font-semibold uppercase tracking-wider text-white/80 truncate">
+          <div class="flex items-center justify-between gap-2 relative z-10">
+            <span id="label-monthly-remaining" class="text-[11px] font-semibold uppercase tracking-wider text-white/80 truncate">
               Айлық бюджет қалдығы
             </span>
-            <button id="quick-budget-btn" type="button" class="text-xs font-semibold px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 active:scale-95 transition whitespace-nowrap shrink-0">
+            <button id="quick-budget-btn" type="button" class="text-xs font-semibold px-2.5 py-1 rounded-xl bg-white/15 hover:bg-white/25 active:scale-95 transition whitespace-nowrap shrink-0">
               Баптау ✎
             </button>
           </div>
 
-          <div id="remaining-budget-value" class="text-3xl font-extrabold tracking-tight mt-2 leading-none">0 ₸</div>
+          <div id="remaining-budget-value" class="text-[32px] font-extrabold tracking-tight tabular-nums mt-2 leading-none relative z-10">0 ₸</div>
 
-          <div class="mt-4">
+          <div class="mt-4 relative z-10">
             <div class="w-full h-2 rounded-full overflow-hidden bg-white/20">
               <div id="month-progress-bar" class="h-full rounded-full transition-all duration-500 bg-white" style="width: 0%;"></div>
             </div>
-            <div class="flex items-center justify-between gap-2 text-xs text-white/85 mt-2">
+            <div class="flex items-center justify-between gap-2 text-xs text-white/85 mt-2 tabular-nums">
               <span class="truncate"><span id="label-spent">Жұмсалды</span>: <strong id="month-spent-value" class="font-bold text-white">0 ₸</strong></span>
               <span class="truncate text-right"><span id="label-budget">Бюджет</span>: <strong id="month-budget-value" class="font-bold text-white">0 ₸</strong></span>
             </div>
@@ -272,20 +377,20 @@
         </div>
 
         <!-- Күнделікті лимит картасы -->
-        <div class="card p-4">
+        <div id="daily-limit-card" class="card p-4">
           <div class="flex items-center justify-between gap-2">
             <div class="min-w-0">
               <h2 id="label-daily-limit" class="text-sm font-bold truncate">Күнделікті лимит</h2>
               <p id="days-left-text" class="text-xs text-hint mt-0.5 truncate">Ай соңына дейін: — күн</p>
             </div>
-            <span id="daily-limit-badge" class="text-sm font-extrabold px-3 py-1.5 rounded-xl chip whitespace-nowrap shrink-0">0 ₸</span>
+            <span id="daily-limit-badge" class="text-sm font-extrabold tabular-nums px-3 py-1.5 rounded-xl chip whitespace-nowrap shrink-0">0 ₸</span>
           </div>
 
           <div class="w-full h-3 rounded-full overflow-hidden mt-3" style="background-color: var(--bg-color);">
             <div id="daily-progress-bar" class="h-full rounded-full transition-all duration-500 bg-emerald-500" style="width: 0%;"></div>
           </div>
 
-          <div class="flex items-center justify-between gap-2 text-xs mt-2.5">
+          <div class="flex items-center justify-between gap-2 text-xs mt-2.5 tabular-nums">
             <span class="text-hint truncate">
               <span id="label-today-spent">Бүгін</span>: <strong id="today-spent-value" class="font-bold" style="color: var(--text-color);">0 ₸</strong>
             </span>
@@ -294,7 +399,7 @@
         </div>
 
         <!-- + Шығын қосу батырмасы -->
-        <button id="open-add-modal-btn" type="button" class="w-full py-3.5 rounded-2xl font-bold text-base btn-primary shadow-md active:scale-[0.98] transition-transform flex items-center justify-center gap-2">
+        <button id="open-add-modal-btn" type="button" class="w-full py-3.5 rounded-2xl font-bold text-base btn-primary shadow-md flex items-center justify-center gap-2">
           <span class="text-xl leading-none font-normal">＋</span>
           <span id="label-add-expense-btn">Шығын қосу</span>
         </button>
@@ -305,13 +410,13 @@
             <h3 id="label-today-expenses" class="text-sm font-bold truncate">Бүгінгі шығындар</h3>
             <button id="go-stats-btn" type="button" class="text-xs font-semibold text-accent whitespace-nowrap shrink-0">Барлығы →</button>
           </div>
-          <div id="today-expenses-list" class="divide-y" style="--tw-divide-opacity: 1;"></div>
+          <div id="today-expenses-list"></div>
         </div>
 
       </section>
 
       <!-- ==================== 2. СТАТИСТИКА ==================== -->
-      <section id="tab-stats" class="hidden space-y-3.5">
+      <section id="tab-stats" class="hidden space-y-3.5 tab-enter">
 
         <!-- Диаграмма блогы -->
         <div class="card p-4">
@@ -347,7 +452,7 @@
       </section>
 
       <!-- ==================== 3. БЮДЖЕТ ЖӘНЕ КЕҢЕСТЕР ==================== -->
-      <section id="tab-advice" class="hidden space-y-3.5">
+      <section id="tab-advice" class="hidden space-y-3.5 tab-enter">
 
         <!-- Айлық бюджетті баптау -->
         <div class="card p-4">
@@ -364,18 +469,18 @@
               min="100"
               step="500"
               placeholder="80000"
-              class="min-w-0 flex-1 px-3.5 py-3 rounded-xl text-base font-bold input-field"
+              class="min-w-0 flex-1 px-3.5 py-3 rounded-xl text-base font-bold tabular-nums input-field"
             />
-            <button id="save-budget-btn" type="button" class="px-4 py-3 rounded-xl font-bold text-sm btn-primary active:scale-95 transition-transform whitespace-nowrap shrink-0">
+            <button id="save-budget-btn" type="button" class="px-4 py-3 rounded-xl font-bold text-sm btn-primary whitespace-nowrap shrink-0">
               Сақтау
             </button>
           </div>
 
           <div class="grid grid-cols-2 gap-2 mt-2.5">
-            <button type="button" class="budget-preset-btn py-2.5 rounded-xl text-xs font-bold chip active:scale-95 whitespace-nowrap" data-amount="50000">50 000 ₸</button>
-            <button type="button" class="budget-preset-btn py-2.5 rounded-xl text-xs font-bold chip active:scale-95 whitespace-nowrap" data-amount="80000">80 000 ₸</button>
-            <button type="button" class="budget-preset-btn py-2.5 rounded-xl text-xs font-bold chip active:scale-95 whitespace-nowrap" data-amount="100000">100 000 ₸</button>
-            <button type="button" class="budget-preset-btn py-2.5 rounded-xl text-xs font-bold chip active:scale-95 whitespace-nowrap" data-amount="150000">150 000 ₸</button>
+            <button type="button" class="budget-preset-btn py-2.5 rounded-xl text-xs font-bold tabular-nums chip whitespace-nowrap" data-amount="50000">50 000 ₸</button>
+            <button type="button" class="budget-preset-btn py-2.5 rounded-xl text-xs font-bold tabular-nums chip whitespace-nowrap" data-amount="80000">80 000 ₸</button>
+            <button type="button" class="budget-preset-btn py-2.5 rounded-xl text-xs font-bold tabular-nums chip whitespace-nowrap" data-amount="100000">100 000 ₸</button>
+            <button type="button" class="budget-preset-btn py-2.5 rounded-xl text-xs font-bold tabular-nums chip whitespace-nowrap" data-amount="150000">150 000 ₸</button>
           </div>
         </div>
 
@@ -403,8 +508,8 @@
         <button id="close-add-modal-btn" type="button" class="w-8 h-8 rounded-full chip flex items-center justify-center text-xs font-bold shrink-0">✕</button>
       </div>
 
-      <form id="add-expense-form" class="space-y-4">
-        <!-- Сома -->
+      <form id="add-expense-form" class="space-y-4" novalidate>
+        <!-- Wise-style dynamic scaling amount input -->
         <div>
           <label id="label-amount" for="expense-amount-input" class="block text-xs font-semibold text-hint mb-1.5">Сома (₸)</label>
           <input
@@ -414,15 +519,15 @@
             min="1"
             step="any"
             required
-            placeholder="0"
-            class="w-full px-4 py-3 rounded-2xl text-2xl font-extrabold input-field"
+            placeholder="0 ₸"
+            class="w-full px-4 py-3.5 rounded-2xl text-3xl tabular-nums amount-hero-input"
           />
           <div class="grid grid-cols-5 gap-1.5 mt-2">
-            <button type="button" class="quick-amt-btn py-1.5 rounded-xl text-[11px] font-bold chip whitespace-nowrap active:scale-95" data-amount="500">500</button>
-            <button type="button" class="quick-amt-btn py-1.5 rounded-xl text-[11px] font-bold chip whitespace-nowrap active:scale-95" data-amount="1000">1 000</button>
-            <button type="button" class="quick-amt-btn py-1.5 rounded-xl text-[11px] font-bold chip whitespace-nowrap active:scale-95" data-amount="1500">1 500</button>
-            <button type="button" class="quick-amt-btn py-1.5 rounded-xl text-[11px] font-bold chip whitespace-nowrap active:scale-95" data-amount="2000">2 000</button>
-            <button type="button" class="quick-amt-btn py-1.5 rounded-xl text-[11px] font-bold chip whitespace-nowrap active:scale-95" data-amount="5000">5 000</button>
+            <button type="button" class="quick-amt-btn py-1.5 rounded-xl text-[11px] font-bold tabular-nums chip whitespace-nowrap" data-amount="500">500</button>
+            <button type="button" class="quick-amt-btn py-1.5 rounded-xl text-[11px] font-bold tabular-nums chip whitespace-nowrap" data-amount="1000">1 000</button>
+            <button type="button" class="quick-amt-btn py-1.5 rounded-xl text-[11px] font-bold tabular-nums chip whitespace-nowrap" data-amount="1500">1 500</button>
+            <button type="button" class="quick-amt-btn py-1.5 rounded-xl text-[11px] font-bold tabular-nums chip whitespace-nowrap" data-amount="2000">2 000</button>
+            <button type="button" class="quick-amt-btn py-1.5 rounded-xl text-[11px] font-bold tabular-nums chip whitespace-nowrap" data-amount="5000">5 000</button>
           </div>
         </div>
 
@@ -447,7 +552,7 @@
         <button
           id="submit-expense-btn"
           type="submit"
-          class="w-full py-3.5 rounded-2xl font-bold text-base btn-primary active:scale-[0.98] transition-transform"
+          class="w-full py-3.5 rounded-2xl font-bold text-base btn-primary"
         >
           Сақтау
         </button>
@@ -455,8 +560,8 @@
     </div>
   </div>
 
-  <!-- Toast хабарламасы -->
-  <div id="toast" class="hidden fixed bottom-24 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-2xl text-xs font-semibold shadow-lg toast bg-slate-900 text-white whitespace-nowrap max-w-[90vw] truncate"></div>
+  <!-- Dynamic pill toast -->
+  <div id="toast" class="hidden fixed bottom-24 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-full text-xs font-bold shadow-xl toast-pill bg-slate-900 text-white whitespace-nowrap max-w-[90vw] truncate"></div>
 
   <!-- Төменгі навигация -->
   <nav class="nav-bar fixed bottom-0 left-0 right-0 z-40">
