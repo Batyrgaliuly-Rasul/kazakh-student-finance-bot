@@ -404,6 +404,21 @@
           <span id="label-add-expense-btn">Шығын қосу</span>
         </button>
 
+        <!-- Kaspi / Halyk PDF импорт картасы -->
+        <div class="card p-4 flex items-center justify-between gap-3">
+          <div class="flex items-center gap-3 min-w-0 flex-1">
+            <div class="w-10 h-10 rounded-xl flex items-center justify-center text-lg shrink-0 bg-blue-500/15">📄</div>
+            <div class="min-w-0 flex-1">
+              <div id="label-pdf-title" class="text-xs font-bold truncate">Kaspi / Halyk PDF үзінді</div>
+              <div id="label-pdf-desc" class="text-[11px] text-hint truncate">Шығындарды автоматты жүктеу</div>
+            </div>
+          </div>
+          <label for="pdf-upload-input" id="pdf-upload-btn" class="px-3 py-2 rounded-xl text-xs font-bold chip cursor-pointer whitespace-nowrap shrink-0 active:scale-95 transition-transform">
+            Жүктеу
+          </label>
+          <input id="pdf-upload-input" type="file" accept=".pdf,application/pdf" class="hidden" />
+        </div>
+
         <!-- Бүгінгі шығындар -->
         <div class="card p-4">
           <div class="flex items-center justify-between gap-2 mb-2.5">

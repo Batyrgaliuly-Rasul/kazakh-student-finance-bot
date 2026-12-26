@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import asyncio
+import io
 import logging
 import os
 import re
@@ -43,6 +44,7 @@ from services import (
     get_category_info,
     parse_quick_expense,
 )
+from statement_parser import parse_bank_statement_pdf
 
 load_dotenv()
 
@@ -908,6 +910,105 @@ async def cb_delete_by_id(callback: CallbackQuery) -> None:
             await callback.message.edit_text(
                 "Этот расход уже удалён." if lang == "ru" else "Бұл шығын бұрын өшірілген."
             )
+
+
+# ================== PDF ҮЗІНДІНІ (KASPI / HALYK) ИМПОРТТАУ ==================
+
+
+@router.message(F.document)
+async def handle_pdf_document(message: Message, bot: Bot) -> None:
+    if not message.document or not message.from_user:
+        return
+
+    user = message.from_user
+    lang = await db.get_user_language(user.id)
+    is_ru = lang == "ru"
+
+    doc = message.document
+    filename = (doc.file_name or "").lower()
+    if not filename.endswith(".pdf") and doc.mime_type != "application/pdf":
+        await message.answer(
+            "📄 Отправьте выписку из Kaspi Gold или Halyk в формате <b>PDF</b>."
+            if is_ru
+            else "📄 Kaspi Gold немесе Halyk үзіндісін <b>PDF</b> форматында жіберіңіз.",
+            reply_markup=build_main_menu(lang),
+        )
+        return
+
+    if doc.file_size and doc.file_size > 10 * 1024 * 1024:
+        await message.answer(
+            "⚠️ Файл слишком большой (максимум 10 МБ)."
+            if is_ru
+            else "⚠️ Файл тым үлкен (ең көбі 10 МБ).",
+            reply_markup=build_main_menu(lang),
+        )
+        return
+
+    status_msg = await message.answer(
+        "⏳ Читаю PDF-выписку и распределяю расходы по категориям..."
+        if is_ru
+        else "⏳ PDF-үзіндіні оқып, шығындарды санаттарға бөлудемін..."
+    )
+
+    buffer = io.BytesIO()
+    await bot.download(doc, destination=buffer)
+    pdf_bytes = buffer.getvalue()
+
+    try:
+        parsed = parse_bank_statement_pdf(pdf_bytes)
+    except Exception:
+        logger.exception("Ботта PDF оқу қатесі")
+        await status_msg.edit_text(
+            "⚠️ Не удалось прочитать PDF. Убедитесь, что файл не защищён паролем."
+            if is_ru
+            else "⚠️ PDF файлын оқу мүмкін болмады. Файл құпия сөзсіз екеніне көз жеткізіңіз."
+        )
+        return
+
+    if not parsed.transactions:
+        await status_msg.edit_text(
+            "📭 В этой PDF-выписке не найдено расходных операций."
+            if is_ru
+            else "📭 Бұл PDF-үзіндіде шығыс операциялары табылмады."
+        )
+        return
+
+    items = [
+        {
+            "date_iso": tx.date_iso,
+            "amount": tx.amount,
+            "category": tx.category,
+            "comment": tx.comment,
+            "external_hash": tx.external_hash,
+        }
+        for tx in parsed.transactions
+    ]
+    summary = await db.import_expenses_bulk(user.id, items, user.first_name or "")
+    metrics = await get_user_metrics(user.id)
+
+    lines = [
+        f"📄 <b>{escape(parsed.bank_name)} — {'Импорт завершён!' if is_ru else 'Импорт аяқталды!'}</b>\n",
+        f"✅ {'Добавлено операций' if is_ru else 'Қосылған шығындар'}: <b>{summary['imported_count']}</b>",
+        f"💸 {'На сумму' if is_ru else 'Жалпы сома'}: <b>{format_tenge(summary['imported_total'])}</b>",
+    ]
+    if summary["skipped_count"] > 0:
+        lines.append(
+            f"⏭ {'Пропущено дубликатов' if is_ru else 'Қайталанғандар өткізілді'}: <b>{summary['skipped_count']}</b>"
+        )
+
+    if summary["category_breakdown"]:
+        lines.append("\n<b>" + ("По категориям:" if is_ru else "Санаттар бойынша:") + "</b>")
+        for cat_key, amount in sorted(summary["category_breakdown"].items(), key=lambda x: -x[1]):
+            cat = get_category_info(cat_key, lang)
+            lines.append(f"• {cat['icon']} {cat['name']}: <b>{format_tenge(amount)}</b>")
+
+    if metrics["monthly_budget"] > 0:
+        lines.append(
+            f"\n💼 {'Остаток месячного бюджета' if is_ru else 'Айлық бюджет қалдығы'}: "
+            f"<b>{format_tenge(metrics['remaining_budget'])}</b>"
+        )
+
+    await status_msg.edit_text("\n".join(lines), reply_markup=build_webapp_inline_kb(lang))
 
 
 # ================== ЖЫЛДАМ БІР ХАБАРЛАМАМЕН ШЫҒЫН ЕНГІЗУ ==================

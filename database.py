@@ -48,14 +48,25 @@ class Database:
                     amount REAL NOT NULL,
                     comment TEXT DEFAULT '',
                     created_at TEXT NOT NULL,
+                    external_hash TEXT DEFAULT '',
                     FOREIGN KEY (user_id) REFERENCES users (user_id) ON DELETE CASCADE
                 )
                 """
             )
+            async with db.execute("PRAGMA table_info(expenses)") as cursor:
+                exp_columns = {row[1] for row in await cursor.fetchall()}
+            if "external_hash" not in exp_columns:
+                await db.execute("ALTER TABLE expenses ADD COLUMN external_hash TEXT DEFAULT ''")
             await db.execute(
                 """
                 CREATE INDEX IF NOT EXISTS idx_expenses_user_created
                 ON expenses (user_id, created_at DESC)
+                """
+            )
+            await db.execute(
+                """
+                CREATE INDEX IF NOT EXISTS idx_expenses_user_hash
+                ON expenses (user_id, external_hash)
                 """
             )
             await db.commit()
@@ -136,16 +147,18 @@ class Database:
         amount: float,
         comment: str = "",
         first_name: str = "",
+        created_at: str | None = None,
+        external_hash: str = "",
     ) -> dict[str, Any]:
-        now = datetime.now().isoformat(timespec="seconds")
+        now = created_at or datetime.now().isoformat(timespec="seconds")
         await self.ensure_user(user_id, first_name)
         async with aiosqlite.connect(self.db_path) as db:
             cursor = await db.execute(
                 """
-                INSERT INTO expenses (user_id, category, amount, comment, created_at)
-                VALUES (?, ?, ?, ?, ?)
+                INSERT INTO expenses (user_id, category, amount, comment, created_at, external_hash)
+                VALUES (?, ?, ?, ?, ?, ?)
                 """,
-                (user_id, category, amount, comment.strip(), now),
+                (user_id, category, amount, comment.strip(), now, external_hash),
             )
             expense_id = cursor.lastrowid
             await db.commit()
@@ -156,6 +169,64 @@ class Database:
             "amount": float(amount),
             "comment": comment.strip(),
             "created_at": now,
+        }
+
+    async def import_expenses_bulk(
+        self,
+        user_id: int,
+        items: list[dict[str, Any]],
+        first_name: str = "",
+    ) -> dict[str, Any]:
+        """
+        PDF үзіндіден шығындарды топтап сақтайды (external_hash арқылы дубликаттарды өткізіп жібереді).
+        """
+        await self.ensure_user(user_id, first_name)
+        imported_count = 0
+        skipped_count = 0
+        imported_total = 0.0
+        category_breakdown: dict[str, float] = {}
+
+        async with aiosqlite.connect(self.db_path) as db:
+            async with db.execute(
+                "SELECT external_hash FROM expenses WHERE user_id = ? AND external_hash != ''",
+                (user_id,),
+            ) as cursor:
+                existing_hashes = {row[0] for row in await cursor.fetchall()}
+
+            for item in items:
+                ext_hash = item.get("external_hash", "")
+                if ext_hash and ext_hash in existing_hashes:
+                    skipped_count += 1
+                    continue
+
+                await db.execute(
+                    """
+                    INSERT INTO expenses (user_id, category, amount, comment, created_at, external_hash)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        user_id,
+                        item["category"],
+                        float(item["amount"]),
+                        str(item.get("comment", "")).strip(),
+                        item["date_iso"],
+                        ext_hash,
+                    ),
+                )
+                if ext_hash:
+                    existing_hashes.add(ext_hash)
+                imported_count += 1
+                imported_total += float(item["amount"])
+                cat = item["category"]
+                category_breakdown[cat] = category_breakdown.get(cat, 0.0) + float(item["amount"])
+
+            await db.commit()
+
+        return {
+            "imported_count": imported_count,
+            "skipped_count": skipped_count,
+            "imported_total": round(imported_total, 2),
+            "category_breakdown": category_breakdown,
         }
 
     async def delete_expense(self, user_id: int, expense_id: int) -> dict[str, Any] | None:

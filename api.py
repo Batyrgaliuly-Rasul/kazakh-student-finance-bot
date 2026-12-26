@@ -18,7 +18,7 @@ from typing import Any
 from urllib.parse import parse_qsl
 
 from dotenv import load_dotenv
-from fastapi import Depends, FastAPI, Header, HTTPException, Response, status
+from fastapi import Depends, FastAPI, File, Header, HTTPException, Response, UploadFile, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -32,6 +32,7 @@ from services import (
     get_categories_list,
     get_category_info,
 )
+from statement_parser import parse_bank_statement_pdf
 
 load_dotenv()
 
@@ -318,6 +319,73 @@ async def update_language(
     await db.set_user_language(user.id, payload.language, user.first_name)
     dashboard = await build_dashboard_payload(user)
     return {"dashboard": dashboard}
+
+
+MAX_PDF_SIZE_BYTES = 10 * 1024 * 1024  # 10 MB
+
+
+@app.post("/api/import-pdf")
+async def import_bank_pdf(
+    file: UploadFile = File(...),
+    user: TelegramUser = Depends(get_current_user),
+) -> dict[str, Any]:
+    lang = await db.get_user_language(user.id)
+    is_ru = lang == "ru"
+
+    filename = (file.filename or "").lower()
+    if not filename.endswith(".pdf") and file.content_type != "application/pdf":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Загрузите файл в формате PDF." if is_ru else "Тек PDF форматындағы файл жүктеңіз.",
+        )
+
+    pdf_bytes = await file.read()
+    if not pdf_bytes or len(pdf_bytes) > MAX_PDF_SIZE_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Файл пустой или больше 10 МБ." if is_ru else "Файл бос немесе 10 МБ-тан үлкен.",
+        )
+
+    try:
+        parsed = parse_bank_statement_pdf(pdf_bytes)
+    except Exception as exc:
+        logger.exception("PDF оқу қатесі")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Не удалось прочитать PDF. Убедитесь, что файл без пароля."
+            if is_ru
+            else "PDF файлын оқу мүмкін болмады. Файл құпия сөзсіз екеніне көз жеткізіңіз.",
+        ) from exc
+
+    if not parsed.transactions:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="В выписке не найдено расходных операций."
+            if is_ru
+            else "Үзіндіде шығыс операциялары табылмады.",
+        )
+
+    items = [
+        {
+            "date_iso": tx.date_iso,
+            "amount": tx.amount,
+            "category": tx.category,
+            "comment": tx.comment,
+            "external_hash": tx.external_hash,
+        }
+        for tx in parsed.transactions
+    ]
+    summary = await db.import_expenses_bulk(user.id, items, user.first_name)
+    dashboard = await build_dashboard_payload(user)
+
+    return {
+        "bank_name": parsed.bank_name,
+        "found_count": len(parsed.transactions),
+        "imported_count": summary["imported_count"],
+        "skipped_count": summary["skipped_count"],
+        "imported_total": summary["imported_total"],
+        "dashboard": dashboard,
+    }
 
 
 # Mini App статикалық файлдарын тарату

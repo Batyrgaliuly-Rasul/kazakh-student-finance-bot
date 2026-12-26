@@ -64,6 +64,15 @@ const I18N = {
     langSwitched: "Тіл ауыстырылды: Қазақша 🇰🇿",
     serverError: "Сервермен байланыс кезінде қате шықты.",
     deleteTitle: "Өшіру",
+    pdfTitle: "Kaspi / Halyk PDF үзінді",
+    pdfDesc: "Шығындарды автоматты жүктеу",
+    pdfBtn: "Жүктеу",
+    pdfUploading: "Оқылуда...",
+    pdfSuccess: (bank, added, skipped) =>
+      skipped > 0
+        ? `${bank}: +${added} шығын (қайталанған: ${skipped}) ✅`
+        : `${bank}: +${added} шығын жүктелді ✅`,
+    pdfAllDuplicates: (bank, skipped) => `${bank}: барлық ${skipped} жазба бұрын қосылған`,
     months: [
       "Қаңтар", "Ақпан", "Наурыз", "Сәуір", "Мамыр", "Маусым",
       "Шілде", "Тамыз", "Қыркүйек", "Қазан", "Қараша", "Желтоқсан",
@@ -122,6 +131,15 @@ const I18N = {
     langSwitched: "Язык изменён: Русский 🇷🇺",
     serverError: "Ошибка соединения с сервером.",
     deleteTitle: "Удалить",
+    pdfTitle: "Выписка Kaspi / Halyk (PDF)",
+    pdfDesc: "Автоматический импорт расходов",
+    pdfBtn: "Загрузить",
+    pdfUploading: "Читаем...",
+    pdfSuccess: (bank, added, skipped) =>
+      skipped > 0
+        ? `${bank}: +${added} трат (дубликатов: ${skipped}) ✅`
+        : `${bank}: загружено +${added} трат ✅`,
+    pdfAllDuplicates: (bank, skipped) => `${bank}: все ${skipped} записей уже добавлены`,
     months: [
       "Январь", "Февраль", "Март", "Апрель", "Май", "Июнь",
       "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь",
@@ -314,6 +332,10 @@ function applyStaticTexts() {
   document.getElementById("nav-home-label").textContent = tr.navHome;
   document.getElementById("nav-stats-label").textContent = tr.navStats;
   document.getElementById("nav-advice-label").textContent = tr.navAdvice;
+
+  document.getElementById("label-pdf-title").textContent = tr.pdfTitle;
+  document.getElementById("label-pdf-desc").textContent = tr.pdfDesc;
+  document.getElementById("pdf-upload-btn").textContent = tr.pdfBtn;
 }
 
 // ==================== API СҰРАНЫСТАРЫ ====================
@@ -827,6 +849,54 @@ async function handleSaveBudget(amountOverride = null) {
   }
 }
 
+async function handlePdfUpload(event) {
+  const input = event.target;
+  const file = input.files?.[0];
+  if (!file) return;
+
+  const btn = document.getElementById("pdf-upload-btn");
+  const tr = t();
+  btn.textContent = tr.pdfUploading;
+  btn.style.pointerEvents = "none";
+
+  try {
+    const formData = new FormData();
+    formData.append("file", file);
+
+    const headers = { "ngrok-skip-browser-warning": "true" };
+    if (tg?.initData) {
+      headers["X-Telegram-Init-Data"] = tg.initData;
+    }
+
+    const response = await fetch("/api/import-pdf", {
+      method: "POST",
+      headers,
+      body: formData,
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(data.detail || tr.serverError);
+    }
+
+    dashboardData = data.dashboard;
+    renderAll();
+    haptic("success");
+
+    if (data.imported_count > 0) {
+      showToast(tr.pdfSuccess(data.bank_name, data.imported_count, data.skipped_count));
+    } else {
+      showToast(tr.pdfAllDuplicates(data.bank_name, data.skipped_count));
+    }
+  } catch (err) {
+    haptic("error");
+    showToast(err.message);
+  } finally {
+    input.value = "";
+    btn.textContent = t().pdfBtn;
+    btn.style.pointerEvents = "";
+  }
+}
+
 // ==================== ИНИЦИАЛИЗАЦИЯ ====================
 
 function initApp() {
@@ -895,6 +965,9 @@ function initApp() {
   document.querySelectorAll(".budget-preset-btn").forEach((btn) => {
     btn.addEventListener("click", () => handleSaveBudget(Number(btn.dataset.amount)));
   });
+
+  // PDF үзінді импорттау
+  document.getElementById("pdf-upload-input").addEventListener("change", handlePdfUpload);
 
   loadDashboard();
 }
