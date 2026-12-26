@@ -1,0 +1,229 @@
+"""
+Деректер базасымен асинхронды жұмыс (SQLite + aiosqlite).
+Пайдаланушылар, айлық бюджет және шығындар тарихы сақталады.
+"""
+
+from __future__ import annotations
+
+import os
+from datetime import date, datetime
+from pathlib import Path
+from typing import Any
+
+import aiosqlite
+
+DEFAULT_DB_PATH = os.getenv("DB_PATH", str(Path(__file__).resolve().parent / "finance.db"))
+
+
+class Database:
+    def __init__(self, db_path: str = DEFAULT_DB_PATH) -> None:
+        self.db_path = db_path
+
+    async def init(self) -> None:
+        async with aiosqlite.connect(self.db_path) as db:
+            await db.execute("PRAGMA foreign_keys = ON;")
+            await db.execute(
+                """
+                CREATE TABLE IF NOT EXISTS users (
+                    user_id INTEGER PRIMARY KEY,
+                    first_name TEXT DEFAULT '',
+                    monthly_budget REAL DEFAULT 0,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                )
+                """
+            )
+            await db.execute(
+                """
+                CREATE TABLE IF NOT EXISTS expenses (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL,
+                    category TEXT NOT NULL,
+                    amount REAL NOT NULL,
+                    comment TEXT DEFAULT '',
+                    created_at TEXT NOT NULL,
+                    FOREIGN KEY (user_id) REFERENCES users (user_id) ON DELETE CASCADE
+                )
+                """
+            )
+            await db.execute(
+                """
+                CREATE INDEX IF NOT EXISTS idx_expenses_user_created
+                ON expenses (user_id, created_at DESC)
+                """
+            )
+            await db.commit()
+
+    async def ensure_user(self, user_id: int, first_name: str = "") -> None:
+        now = datetime.now().isoformat(timespec="seconds")
+        async with aiosqlite.connect(self.db_path) as db:
+            await db.execute(
+                """
+                INSERT INTO users (user_id, first_name, monthly_budget, created_at, updated_at)
+                VALUES (?, ?, 0, ?, ?)
+                ON CONFLICT(user_id) DO UPDATE SET
+                    first_name = CASE WHEN excluded.first_name != '' THEN excluded.first_name ELSE users.first_name END,
+                    updated_at = excluded.updated_at
+                """,
+                (user_id, first_name, now, now),
+            )
+            await db.commit()
+
+    async def get_user_budget(self, user_id: int) -> float:
+        async with aiosqlite.connect(self.db_path) as db:
+            async with db.execute(
+                "SELECT monthly_budget FROM users WHERE user_id = ?",
+                (user_id,),
+            ) as cursor:
+                row = await cursor.fetchone()
+                return float(row[0]) if row else 0.0
+
+    async def set_user_budget(self, user_id: int, budget: float, first_name: str = "") -> float:
+        now = datetime.now().isoformat(timespec="seconds")
+        async with aiosqlite.connect(self.db_path) as db:
+            await db.execute(
+                """
+                INSERT INTO users (user_id, first_name, monthly_budget, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(user_id) DO UPDATE SET
+                    monthly_budget = excluded.monthly_budget,
+                    first_name = CASE WHEN excluded.first_name != '' THEN excluded.first_name ELSE users.first_name END,
+                    updated_at = excluded.updated_at
+                """,
+                (user_id, first_name, budget, now, now),
+            )
+            await db.commit()
+        return budget
+
+    async def add_expense(
+        self,
+        user_id: int,
+        category: str,
+        amount: float,
+        comment: str = "",
+        first_name: str = "",
+    ) -> dict[str, Any]:
+        now = datetime.now().isoformat(timespec="seconds")
+        await self.ensure_user(user_id, first_name)
+        async with aiosqlite.connect(self.db_path) as db:
+            cursor = await db.execute(
+                """
+                INSERT INTO expenses (user_id, category, amount, comment, created_at)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (user_id, category, amount, comment.strip(), now),
+            )
+            expense_id = cursor.lastrowid
+            await db.commit()
+        return {
+            "id": expense_id,
+            "user_id": user_id,
+            "category": category,
+            "amount": float(amount),
+            "comment": comment.strip(),
+            "created_at": now,
+        }
+
+    async def delete_expense(self, user_id: int, expense_id: int) -> dict[str, Any] | None:
+        async with aiosqlite.connect(self.db_path) as db:
+            db.row_factory = aiosqlite.Row
+            async with db.execute(
+                """
+                SELECT id, user_id, category, amount, comment, created_at
+                FROM expenses
+                WHERE id = ? AND user_id = ?
+                """,
+                (expense_id, user_id),
+            ) as cursor:
+                row = await cursor.fetchone()
+            if not row:
+                return None
+            await db.execute(
+                "DELETE FROM expenses WHERE id = ? AND user_id = ?",
+                (expense_id, user_id),
+            )
+            await db.commit()
+            return dict(row)
+
+    async def delete_last_expense(self, user_id: int) -> dict[str, Any] | None:
+        async with aiosqlite.connect(self.db_path) as db:
+            db.row_factory = aiosqlite.Row
+            async with db.execute(
+                """
+                SELECT id, user_id, category, amount, comment, created_at
+                FROM expenses
+                WHERE user_id = ?
+                ORDER BY id DESC
+                LIMIT 1
+                """,
+                (user_id,),
+            ) as cursor:
+                row = await cursor.fetchone()
+            if not row:
+                return None
+            await db.execute("DELETE FROM expenses WHERE id = ?", (row["id"],))
+            await db.commit()
+            return dict(row)
+
+    async def get_today_expenses(self, user_id: int) -> list[dict[str, Any]]:
+        today_str = date.today().isoformat()
+        async with aiosqlite.connect(self.db_path) as db:
+            db.row_factory = aiosqlite.Row
+            async with db.execute(
+                """
+                SELECT id, user_id, category, amount, comment, created_at
+                FROM expenses
+                WHERE user_id = ? AND date(created_at) = ?
+                ORDER BY created_at DESC, id DESC
+                """,
+                (user_id, today_str),
+            ) as cursor:
+                rows = await cursor.fetchall()
+                return [dict(r) for r in rows]
+
+    async def get_month_expenses(
+        self,
+        user_id: int,
+        year_month: str | None = None,
+        limit: int | None = None,
+    ) -> list[dict[str, Any]]:
+        month_str = year_month or date.today().strftime("%Y-%m")
+        query = """
+            SELECT id, user_id, category, amount, comment, created_at
+            FROM expenses
+            WHERE user_id = ? AND strftime('%Y-%m', created_at) = ?
+            ORDER BY created_at DESC, id DESC
+        """
+        params: list[Any] = [user_id, month_str]
+        if limit is not None:
+            query += " LIMIT ?"
+            params.append(limit)
+
+        async with aiosqlite.connect(self.db_path) as db:
+            db.row_factory = aiosqlite.Row
+            async with db.execute(query, params) as cursor:
+                rows = await cursor.fetchall()
+                return [dict(r) for r in rows]
+
+    async def get_category_totals(
+        self,
+        user_id: int,
+        year_month: str | None = None,
+    ) -> dict[str, float]:
+        month_str = year_month or date.today().strftime("%Y-%m")
+        async with aiosqlite.connect(self.db_path) as db:
+            async with db.execute(
+                """
+                SELECT category, SUM(amount) as total
+                FROM expenses
+                WHERE user_id = ? AND strftime('%Y-%m', created_at) = ?
+                GROUP BY category
+                ORDER BY total DESC
+                """,
+                (user_id, month_str),
+            ) as cursor:
+                rows = await cursor.fetchall()
+                return {str(cat): float(total) for cat, total in rows}
+
+
+db = Database()
